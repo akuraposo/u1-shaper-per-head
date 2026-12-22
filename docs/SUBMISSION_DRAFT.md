@@ -15,7 +15,7 @@ being publicly displayed for review and showcase on the Forum.
 - **Project URL:** `<https://github.com/your-account/u1-shaper-per-head>` (live web page: the GitHub repo README)
 - **Project cover:** `docs/cover.png` (1600 x 900)
 - **Project Category:** Software
-- **Project Summary:** see below (187 words)
+- **Project Summary:** see below (192 words)
 - **Open Source Status:** Open Source
 - **License:** GPL-3.0-or-later (Klipper extra; `firmware_refs/` vendored from Snapmaker/u1-klipper, GPL-3.0)
 - **Cash Fund or U1 Hardware Sponsorship:** U1 Hardware Sponsorship
@@ -26,7 +26,7 @@ being publicly displayed for review and showcase on the Forum.
   tower generator and the photo analyzer are new.
 - **Is it a paid project?** No
 
-### Project Summary (187 words)
+### Project Summary (192 words)
 
 U1 ShaperPerHead gives each of the U1's four toolheads its own input shaper.
 The stock firmware keeps one shaper for all four: klippy/extras/input_shaper.py
@@ -38,7 +38,7 @@ Klipper extra that stores one shaper per toolhead, hooks the firmware's
 extruder:activate_extruder event, applies the active head's shaper directly
 (never persisting), and keeps the stock shaper for heads without an entry. To
 measure without an accelerometer it ships a four-tower ringing test G-code for
-T0..T3 and a stdlib photo analyzer that turns a tower wall into Hz. Using
+T0..T3 and a stdlib photo analyzer (CLI + no-upload browser page) that turns a tower wall into Hz. Using
 Klipper's own shaper math, a head at 46 Hz keeps 13.5% of its vibration under
 the stock shaper and 0.0% under its own; the analyzer recovers synthetic
 frequencies within 0.34%. 68 offline tests include the real firmware InputShaper

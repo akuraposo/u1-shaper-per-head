@@ -144,7 +144,9 @@ average detrend with window n/8) had a +0.6% bias because the window was about
 one ripple period wide; the current linear-detrend + n/6 moving average brings
 it to 0.34%.  A photo with no clear ripple is flagged `unreliable` (exit code 2)
 instead of returning a number that looks like a measurement.  The scale
-(`--mm-per-px`) is the dominant error source on a real photo: a 2% scale error
+The browser page (`docs/analyzer.html`, canvas + vanilla JS, no upload) reports
+the same numbers on `docs/synth_54hz.png`: 54.09 Hz, 44.37 px, 0.90.
+The scale (`--mm-per-px`) is the dominant error source on a real photo: a 2% scale error
 is a 2% frequency error (a 0.8x perspective squeeze with the wrong scale read
 67.55 Hz for a 54 Hz ripple), so put a ruler in the frame. A 5 px horizontal
 blur moves the estimate by less than 0.1%.

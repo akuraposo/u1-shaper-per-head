@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>U1 ShaperPerHead - ringing tower analyzer</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0 auto; max-width: 980px; padding: 22px 20px 48px;
+         background: #0b1020; color: #e8eefc;
+         font: 14px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h1 span { color: #5eead4; }
+  p.sub { color: #9fb0d0; margin: 0 0 18px; }
+  .card { border: 1px solid #26355a; border-radius: 12px; padding: 14px 16px; margin: 12px 0;
+          background: rgba(16,24,48,.65); }
+  .row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: flex-end; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #9fb0d0; }
+  input[type=number], input[type=text] { width: 90px; background: #0e1630; color: #e8eefc;
+          border: 1px solid #2c3d68; border-radius: 8px; padding: 6px 8px; font: inherit; }
+  input[type=file] { color: #9fb0d0; font: inherit; }
+  button { background: #1d4ed8; border: 0; color: #fff; border-radius: 8px; padding: 8px 14px;
+           font: inherit; font-weight: 600; cursor: pointer; }
+  button.ghost { background: #1a2748; border: 1px solid #2c3d68; }
+  button:disabled { opacity: .5; cursor: default; }
+  canvas { display: block; max-width: 100%; border: 1px solid #26355a; border-radius: 8px;
+           margin-top: 10px; background: #070b16; }
+  #out { font-family: Consolas, Menlo, monospace; white-space: pre-wrap; }
+  #out .big { font-size: 22px; font-weight: 700; color: #5eead4; }
+  #out .warn { color: #f7c66b; }
+  a { color: #8ab4ff; }
+  code { font-family: Consolas, Menlo, monospace; color: #cfe0ff; }
+</style>
+</head>
+<body>
+<h1>U1 Shaper<span>PerHead</span> - ringing tower analyzer</h1>
+<p class="sub">Drop a photo of a ringing tower wall. Nothing is uploaded - the image never leaves this page.
+   <a href="cover.png">cover</a> · <a href="../README.md">README</a> · <a href="../tools/ringing_analyzer.py">Python version</a></p>
+
+<div class="card">
+  <div class="row">
+    <label>Photo <input type="file" id="file" accept="image/*"></label>
+    <button class="ghost" id="load54">load docs/synth_54hz.png</button>
+    <button class="ghost" id="load47">load docs/synth_47_5hz.png</button>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <label>speed mm/s <input type="number" id="speed" value="120" step="1"></label>
+    <label>mm per px <input type="number" id="mmpx" value="0.05" step="0.001"></label>
+    <label>ROI x0 <input type="number" id="x0" value="40"></label>
+    <label>y0 <input type="number" id="y0" value="60"></label>
+    <label>x1 <input type="number" id="x1" value="440"></label>
+    <label>y1 <input type="number" id="y1" value="180"></label>
+    <button id="go" disabled>Analyze</button>
+  </div>
+  <canvas id="cv" width="480" height="240"></canvas>
+</div>
+
+<div class="card"><div id="out">Choose a photo (or load a synthetic one) and press Analyze.</div></div>
+
+<script>
+(function () {
+  "use strict";
+  var img = null, gray = null, W = 0, H = 0;
+  var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  var out = document.getElementById('out'), go = document.getElementById('go');
+  var el = function (id) { return document.getElementById(id); };
+  var x0 = el('x0'), y0 = el('y0'), x1 = el('x1'), y1 = el('y1');
+  var speed_el = el('speed'), mmpx_el = el('mmpx');
+
+  function setImage(src, name) {
+    var im = new Image();
+    im.onload = function () {
+      img = im; W = im.naturalWidth; H = im.naturalHeight;
+      cv.width = W; cv.height = H;
+      ctx.drawImage(im, 0, 0);
+      var data = ctx.getImageData(0, 0, W, H).data;
+      gray = new Uint8Array(W * H);
+      for (var i = 0, p = 0; i < gray.length; i++, p += 4) {
+        gray[i] = (data[p] * 299 + data[p + 1] * 587 + data[p + 2] * 114) / 1000 | 0;
+      }
+      drawRoi();
+      go.disabled = false;
+      out.textContent = 'Loaded ' + name + ' (' + W + 'x' + H + ')';
+    };
+    im.onerror = function () { out.textContent = 'Could not load ' + name; };
+    im.src = src;
+  }
+
+  function roi() {
+    return [ +x0.value, +y0.value, +x1.value, +y1.value ];
+  }
+
+  function drawRoi() {
+    if (!img) return;
+    ctx.drawImage(img, 0, 0);
+    var r = roi();
+    ctx.strokeStyle = '#5eead4'; ctx.lineWidth = 2;
+    ctx.strokeRect(r[0], r[1], r[2] - r[0], r[3] - r[1]);
+    ctx.fillStyle = 'rgba(94,234,212,.12)';
+    ctx.fillRect(r[0], r[1], r[2] - r[0], r[3] - r[1]);
+  }
+
+  function profile(r) {
+    var x0 = Math.max(0, r[0]), y0 = Math.max(0, r[1]);
+    var x1 = Math.min(W, r[2]), y1 = Math.min(H, r[3]);
+    var n = x1 - x0, out = new Float64Array(n);
+    if (n < 16 || y1 - y0 < 4) return null;
+    for (var y = y0; y < y1; y++) {
+      for (var i = 0; i < n; i++) out[i] += gray[y * W + x0 + i];
+    }
+    for (var k = 0; k < n; k++) out[k] /= (y1 - y0);
+    return out;
+  }
+
+  function detrend(sig) {
+    // linear detrend (least squares), then moving average window n/6 (odd)
+    var n = sig.length, m = 0, i;
+    for (i = 0; i < n; i++) m += sig[i];
+    m /= n;
+    var xm = (n - 1) / 2, sxx = 0, sxy = 0;
+    for (i = 0; i < n; i++) { sxx += (i - xm) * (i - xm); sxy += (i - xm) * (sig[i] - m); }
+    var b = sxx ? sxy / sxx : 0;
+    var lin = new Float64Array(n);
+    for (i = 0; i < n; i++) lin[i] = sig[i] - (m + b * (i - xm));
+    var w = Math.max(5, Math.floor(n / 6)); if (w % 2 === 0) w += 1;
+    var half = w >> 1, out = new Float64Array(n);
+    for (i = 0; i < n; i++) {
+      var lo = Math.max(0, i - half), hi = Math.min(n, i + half + 1), s = 0;
+      for (var j = lo; j < hi; j++) s += lin[j];
+      out[i] = lin[i] - s / (hi - lo);
+    }
+    return out;
+  }
+
+  function analyze() {
+    var r = roi();
+    var prof = profile(r);
+    if (!prof) { out.textContent = 'ROI too small (need >=16 px wide, >=4 px tall).'; return; }
+    var s = detrend(prof), n = s.length, maxLag = Math.max(4, Math.floor(n / 3));
+    var energy = 0, i;
+    for (i = 0; i < n; i++) energy += s[i] * s[i];
+    if (!energy) { out.textContent = 'Flat image in ROI.'; return; }
+    var ac = new Float64Array(maxLag + 1); ac[0] = 1;
+    for (var lag = 1; lag <= maxLag; lag++) {
+      var t = 0; for (i = 0; i < n - lag; i++) t += s[i] * s[i + lag];
+      ac[lag] = t / energy;
+    }
+    var peaks = [];
+    for (lag = 2; lag < maxLag; lag++) {
+      if (ac[lag] > ac[lag - 1] && ac[lag] >= ac[lag + 1] && ac[lag] > 0.05) peaks.push(lag);
+    }
+    var pl, conf;
+    if (!peaks.length) {
+      pl = 2; for (lag = 2; lag < maxLag; lag++) if (ac[lag] > ac[pl]) pl = lag;
+      conf = Math.max(0, ac[pl]);
+    } else {
+      var top = 0; peaks.forEach(function (p) { if (ac[p] > top) top = ac[p]; });
+      pl = peaks.filter(function (p) { return ac[p] >= 0.5 * top; })[0];
+      conf = ac[pl];
+    }
+    var a = ac[pl - 1], b = ac[pl], c = ac[pl + 1], d = a - 2 * b + c;
+    var period = pl + (d ? 0.5 * (a - c) / d : 0);
+    var mmpx = +mmpx_el.value, speed = +speed_el.value;
+    if (!(mmpx > 0) || !(speed > 0)) { out.textContent = 'speed and mm/px must be positive.'; return; }
+    var lambda_mm = period * mmpx, freq = speed / lambda_mm;
+    var reliable = conf >= 0.2;
+    out.innerHTML =
+      '<span class="big">' + freq.toFixed(2) + ' Hz</span>\n' +
+      'ripple ' + period.toFixed(2) + ' px = ' + lambda_mm.toFixed(3) + ' mm at ' + speed + ' mm/s\n' +
+      'confidence ' + conf.toFixed(2) + (reliable ? ' (reliable)' : ' <span class="warn">(unreliable: no clear ripple - do not store this)</span>') + '\n' +
+      (reliable ? 'suggested: SET_HEAD_SHAPER HEAD=0 SHAPER_TYPE=mzv SHAPER_FREQ=' + freq.toFixed(1) + '\n' : '');
+    drawRoi();
+  }
+
+  document.getElementById('file').addEventListener('change', function (e) {
+    var f = e.target.files[0]; if (!f) return;
+    var fr = new FileReader();
+    fr.onload = function () { setImage(fr.result, f.name); };
+    fr.readAsDataURL(f);
+  });
+  document.getElementById('load54').addEventListener('click', function () { setImage('synth_54hz.png', 'synth_54hz.png'); });
+  document.getElementById('load47').addEventListener('click', function () { setImage('synth_47_5hz.png', 'synth_47_5hz.png'); });
+  go.addEventListener('click', analyze);
+  window.__analyzer = { analyze: analyze, setImage: setImage };  // for automated checks
+})();
+</script>
+</body>
+</html>

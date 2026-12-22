@@ -48,6 +48,7 @@ change. It needs a Klipper extra that updates the shaper objects directly.
 | `tools/mass_sensitivity.py` | First-principles table: if a toolhead is s of the moving mass, the empty-carriage swap move resonates `1/sqrt(1-s)` higher - and what the stock shaper leaves of it. |
 | `tools/ringing_tower.py` | Generates a 4-tower ringing test G-code (one tower per toolhead, each head heated only before its own tower, safe-Z travel between towers, `SET_VELOCITY_LIMIT ACCEL=...`) and validates it against the U1 envelope (270 mm bed, T0..T3, 300 C / 100 C, no cold extrusion, heaters off, no travel at a Z below a printed tower). |
 | `tools/ringing_analyzer.py` | Photo of a tower wall -> ringing frequency in Hz (stdlib PNG/PGM/PPM reader, autocorrelation, parabolic peak refinement, `--json`). |
+| `docs/analyzer.html` | The same analyzer as a single-file browser page (canvas + vanilla JS, nothing uploaded). Serve with `python3 -m http.server` and open `/docs/analyzer.html`; on `docs/synth_54hz.png` it reports 54.09 Hz / 44.37 px / 0.90, the same as the CLI. |
 | `tools/make_synthetic_ringing.py`, `tools/analyzer_accuracy.py` | Synthetic ringing photos with a known frequency and the accuracy sweep. |
 | `tools/demo_trace.py` | What the module does across a T0..T3 print, on the test suite's fake printer. |
 | `tools/e2e_local.py` | The whole workflow locally: tower G-code -> validate -> simulate -> synthetic photo per axis -> analyzer -> `SET_HEAD_SHAPER` -> real `InputShaper` class through T0..T3..T0. |
@@ -166,7 +167,10 @@ entry) instead of the shaper it saw at boot.
    runs along Y. Measure one face per axis, with the wall width in the photo
    (or pass the real width with `--roi-mm`).
 4. `python3 tools/ringing_analyzer.py wall_T0_x.jpg --speed 120 --mm-per-px 0.05 --roi x0,y0,x1,y1 --label T0X`
-   and the same for the Y face (`--label T0Y`); repeat for T1..T3 (`--json` for scripts)
+   and the same for the Y face (`--label T0Y`); repeat for T1..T3 (`--json` for scripts).
+   Or do the same in the browser: `python3 -m http.server` in the repo root, open
+   `http://127.0.0.1:8000/docs/analyzer.html`, pick the photo and draw the ROI
+   numbers.
 5. Store what it reports:
 
    ```
