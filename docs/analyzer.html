@@ -3,124 +3,354 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>U1 ShaperPerHead - ringing tower analyzer</title>
+<meta name="theme-color" content="#eff1ec">
+<title>Ringing tower analyzer — U1 ShaperPerHead</title>
+<link rel="preload" href="fonts/archivo-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/plex-mono-400-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-  :root { color-scheme: dark; }
-  body { margin: 0 auto; max-width: 980px; padding: 22px 20px 48px;
-         background: #0b1020; color: #e8eefc;
-         font: 14px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; }
-  h1 { font-size: 24px; margin: 0 0 4px; }
-  h1 span { color: #5eead4; }
-  p.sub { color: #9fb0d0; margin: 0 0 18px; }
-  .card { border: 1px solid #26355a; border-radius: 12px; padding: 14px 16px; margin: 12px 0;
-          background: rgba(16,24,48,.65); }
-  .row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: flex-end; }
-  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #9fb0d0; }
-  input[type=number], input[type=text] { width: 90px; background: #0e1630; color: #e8eefc;
-          border: 1px solid #2c3d68; border-radius: 8px; padding: 6px 8px; font: inherit; }
-  input[type=file] { color: #9fb0d0; font: inherit; }
-  button { background: #1d4ed8; border: 0; color: #fff; border-radius: 8px; padding: 8px 14px;
-           font: inherit; font-weight: 600; cursor: pointer; }
-  button.ghost { background: #1a2748; border: 1px solid #2c3d68; }
-  button:disabled { opacity: .5; cursor: default; }
-  canvas { display: block; max-width: 100%; border: 1px solid #26355a; border-radius: 8px;
-           margin-top: 10px; background: #070b16; }
-  #out { font-family: Consolas, Menlo, monospace; white-space: pre-wrap; }
-  #out .big { font-size: 22px; font-weight: 700; color: #5eead4; }
-  #out .warn { color: #f7c66b; }
-  a { color: #8ab4ff; }
-  code { font-family: Consolas, Menlo, monospace; color: #cfe0ff; }
+  @font-face { font-family: "Archivo"; src: url("fonts/archivo-var-latin.woff2") format("woff2");
+               font-weight: 100 900; font-style: normal; font-display: swap; }
+  @font-face { font-family: "Plex Mono"; src: url("fonts/plex-mono-400-latin.woff2") format("woff2");
+               font-weight: 400; font-style: normal; font-display: swap; }
+  @font-face { font-family: "Plex Mono"; src: url("fonts/plex-mono-500-latin.woff2") format("woff2");
+               font-weight: 500; font-style: normal; font-display: swap; }
+  @font-face { font-family: "Plex Mono"; src: url("fonts/plex-mono-600-latin.woff2") format("woff2");
+               font-weight: 600; font-style: normal; font-display: swap; }
+
+  :root {
+    color-scheme: light;
+    --paper: #eff1ec;
+    --card: #f8f9f5;
+    --well: #e2e6de;
+    --ink: #131815;
+    --ink-2: #3d4842;
+    --rule: #c4cbc1;
+    --rule-strong: #8f9a92;
+    --signal: #b02a0f;
+    --mono: "Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+    --sans: "Archivo", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--paper); color: var(--ink); }
+  body {
+    font: 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased;
+    padding: 0 clamp(16px, 4vw, 56px) 48px; max-width: 1240px; margin: 0 auto;
+  }
+  ::selection { background: var(--signal); color: #fff; }
+  :focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+  a { color: var(--ink); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  a:hover { color: var(--signal); }
+  button, input { font: inherit; color: inherit; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  .masthead {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    padding: 20px 0 12px; border-bottom: 1px solid var(--rule);
+  }
+  .brand { font-weight: 700; font-size: 14px; letter-spacing: -0.01em; }
+  .brand span { color: var(--signal); }
+  .masthead nav { display: flex; gap: 20px; font-size: 13.5px; }
+  .masthead nav a { color: var(--ink-2); text-decoration: none; border-bottom: 1px solid transparent; padding-bottom: 2px; }
+  .masthead nav a:hover { color: var(--ink); border-bottom-color: var(--ink); }
+  .masthead nav a[aria-current="page"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink); }
+
+  h1 {
+    margin: 24px 0 6px; font-size: clamp(28px, 3.4vw, 40px); font-weight: 800;
+    letter-spacing: -0.025em; line-height: 1.05; text-wrap: balance;
+  }
+  .lede { margin: 0 0 22px; max-width: 64ch; color: var(--ink-2); font-size: 16px; text-wrap: pretty; }
+
+  .bench { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(310px, 1fr); gap: 22px; align-items: start; }
+  .bench > *, .foot > * { min-width: 0; }
+  .row.fill .field.roi { flex: 1 1 62px; }
+  @media (max-width: 920px) { .bench { grid-template-columns: 1fr; } }
+
+  /* specimen column */
+  .specimen .well {
+    position: relative; border: 1px solid var(--rule-strong); border-radius: 4px; min-height: 180px;
+    background: repeating-conic-gradient(#dfe3db 0% 25%, #e9ece5 0% 50%) 0 0 / 16px 16px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .specimen .well > * { min-width: 0; max-width: 100%; }
+  .specimen canvas { display: block; width: 100%; max-width: 100%; min-width: 0; height: auto; cursor: crosshair; touch-action: none; }
+  .specimen .empty { padding: 40px 22px; text-align: center; color: var(--ink-2); max-width: 46ch; margin: 0 auto; font-size: 14px; }
+  .specimen .empty strong { color: var(--ink); font-weight: 600; }
+
+  .group { margin-top: 14px; }
+  .group + .group { padding-top: 12px; border-top: 1px solid var(--rule); }
+  .glabel { font-size: 12.5px; font-weight: 600; color: var(--ink); margin: 0 0 7px; }
+  .glabel span { font-weight: 400; color: var(--ink-2); }
+  .row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
+  .row.fill .field { flex: 1 1 130px; }
+  .row.fill .field input { width: 100%; }
+
+  .btn {
+    appearance: none; border: 1px solid var(--ink); background: var(--ink); color: var(--card);
+    border-radius: 3px; padding: 8px 14px; font-weight: 600; font-size: 13.5px; cursor: pointer; line-height: 1.3;
+    transition: background-color 120ms ease-out;
+  }
+  .btn:hover { background: #000; }
+  .btn.quiet { background: transparent; color: var(--ink); border-color: var(--rule-strong); font-weight: 500; }
+  .btn.quiet:hover { border-color: var(--ink); background: var(--card); }
+  .file-btn { position: relative; overflow: hidden; display: inline-block; }
+  .file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+  .file-btn:focus-within { outline: 2px solid var(--signal); outline-offset: 2px; }
+  .hint { font-size: 12.5px; color: var(--ink-2); margin: 0 0 0 2px; align-self: center; }
+
+  .field { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--ink-2); }
+  .field input[type="number"] {
+    width: 96px; padding: 6px 8px; background: var(--card); border: 1px solid var(--rule-strong);
+    border-radius: 3px; font-family: var(--mono); font-size: 14px; font-variant-numeric: tabular-nums;
+  }
+  .field.roi input { width: 62px; padding: 4px 6px; font-size: 13px; }
+  .field input:focus-visible { outline-offset: 0; border-color: var(--signal); }
+
+  /* reading card */
+  .reading {
+    background: var(--card); border: 1px solid var(--rule-strong); border-radius: 4px; padding: 18px 20px 20px;
+    box-shadow: 0 1px 0 rgba(19,24,21,.05), 0 14px 28px -22px rgba(19,24,21,.55);
+  }
+  .reading .label { font-size: 12.5px; color: var(--ink-2); margin: 0 0 2px; }
+  .hz { display: flex; align-items: baseline; gap: 8px; }
+  .hz .num {
+    font-family: var(--sans); font-weight: 800; font-size: clamp(52px, 7.4vw, 92px);
+    letter-spacing: -0.035em; line-height: .95; font-variant-numeric: tabular-nums; color: var(--signal);
+  }
+  .hz .unit { font-size: 22px; font-weight: 600; color: var(--ink-2); }
+  .hz.muted .num { color: var(--ink-2); }
+  .hz.pending .num { color: var(--rule-strong); }
+
+  dl.facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 16px; margin: 14px 0 0; font-size: 13.5px; }
+  dl.facts dt { color: var(--ink-2); }
+  dl.facts dd { margin: 0; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  .status { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--rule); font-size: 13.5px; }
+  .status .line { display: flex; align-items: baseline; gap: 8px; font-weight: 600; }
+  .status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rule-strong); display: inline-block; flex: none; transform: translateY(-1px); }
+  .status.ok .dot { background: var(--ink); }
+  .status.warn .dot { background: transparent; border: 2px solid var(--signal); }
+  .status .sub { color: var(--ink-2); font-weight: 400; margin: 3px 0 0; }
+
+  .section { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--rule); }
+  .picks { display: flex; gap: 18px; flex-wrap: wrap; }
+  .seg { display: inline-flex; border: 1px solid var(--rule-strong); border-radius: 3px; overflow: hidden; background: var(--card); }
+  .seg button {
+    appearance: none; border: 0; background: transparent; padding: 5px 11px; font-family: var(--mono);
+    font-size: 13px; cursor: pointer; color: var(--ink-2); border-right: 1px solid var(--rule);
+  }
+  .seg button:last-child { border-right: 0; }
+  .seg button[aria-pressed="true"] { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--ink); }
+  .seg button { line-height: 1.3; }
+  .seg button:hover:not([aria-pressed="true"]) { background: var(--well); color: var(--ink); }
+
+  .cmdbox { position: relative; }
+  .cmdbox code {
+    display: block; background: var(--well); border: 1px solid var(--rule); border-radius: 3px;
+    padding: 13px 72px 13px 10px; font-family: var(--mono); font-size: 13px; line-height: 1.45;
+    white-space: pre-wrap; word-break: break-word; user-select: all; min-height: 42px;
+  }
+  .cmdbox .copy {
+    position: absolute; top: 50%; transform: translateY(-50%); right: 6px; appearance: none; border: 1px solid var(--rule-strong);
+    background: var(--card); border-radius: 3px; padding: 4px 8px; font-size: 12px; font-weight: 500;
+    cursor: pointer; color: var(--ink);
+  }
+  .cmdbox .copy:hover { border-color: var(--ink); }
+  .copied { color: var(--signal); font-size: 12.5px; font-family: var(--mono); min-height: 18px; display: block; margin-top: 4px; }
+
+  /* traces */
+  .traces { margin-top: 22px; background: var(--card); border: 1px solid var(--rule); border-radius: 4px; padding: 14px 16px 12px; }
+  .traces .head { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  .traces h2 { font-size: 14px; font-weight: 700; margin: 0; letter-spacing: -0.005em; }
+  .traces .legend { font-size: 12.5px; color: var(--ink-2); }
+  .traces canvas { display: block; width: 100%; height: 270px; margin-top: 4px; }
+
+  .foot { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--rule); display: grid;
+          grid-template-columns: minmax(0, 1.5fr) minmax(310px, 1fr); gap: 22px; font-size: 13px; color: var(--ink-2); }
+  @media (max-width: 920px) { .foot { grid-template-columns: 1fr; } }
+  .foot p { margin: 0; max-width: 68ch; }
+
+  @media (max-width: 520px) { .row.fill .field.roi { flex: 1 1 calc(50% - 8px); } }
+
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 </head>
 <body>
-<h1>U1 Shaper<span>PerHead</span> - ringing tower analyzer</h1>
-<p class="sub">Drop a photo of a ringing tower wall. Nothing is uploaded - the image never leaves this page.
-   <a href="cover.png">cover</a> · <a href="../README.md">README</a> · <a href="../tools/ringing_analyzer.py">Python version</a></p>
-
-<div class="card">
-  <div class="row">
-    <label>Photo <input type="file" id="file" accept="image/*"></label>
-    <button class="ghost" id="load54">load docs/synth_54hz.png</button>
-    <button class="ghost" id="load47">load docs/synth_47_5hz.png</button>
-  </div>
-  <div class="row" style="margin-top:12px">
-    <label>speed mm/s <input type="number" id="speed" value="120" step="1"></label>
-    <label>mm per px <input type="number" id="mmpx" value="0.05" step="0.001"></label>
-    <label>ROI x0 <input type="number" id="x0" value="40"></label>
-    <label>y0 <input type="number" id="y0" value="60"></label>
-    <label>x1 <input type="number" id="x1" value="440"></label>
-    <label>y1 <input type="number" id="y1" value="180"></label>
-    <button id="go" disabled>Analyze</button>
-  </div>
-  <canvas id="cv" width="480" height="240"></canvas>
+<div class="masthead">
+  <div class="brand">U1 Shaper<span>PerHead</span></div>
+  <nav aria-label="Project">
+    <a href="analyzer.html" aria-current="page">Analyzer</a>
+    <a href="../README.md">README</a>
+    <a href="cover.png">Cover</a>
+    <a href="RESULTS.md">Results</a>
+    <a href="../tools/ringing_analyzer.py">Python CLI</a>
+  </nav>
 </div>
 
-<div class="card"><div id="out">Choose a photo (or load a synthetic one) and press Analyze.</div></div>
+<main>
+  <h1>Ringing tower analyzer</h1>
+  <p class="lede">Load a photo of one tower wall, drag a strip across the ripple, and read the toolhead's ringing frequency. The number becomes the <span class="mono">SET_HEAD_SHAPER</span> line below it. Nothing is uploaded — the image stays in this page.</p>
+
+  <div class="bench">
+    <section class="specimen" aria-label="Photo and strip">
+      <div class="well" id="well">
+        <p class="empty" id="empty"><strong>Drop a photo of the tower wall</strong>, or choose a file below. The strip is the band the measurement averages over — put it on a wall face, not on the background.</p>
+        <canvas id="photo" role="img" aria-label="Loaded tower wall photo with the measurement strip drawn on it" hidden></canvas>
+      </div>
+
+      <div class="group">
+        <p class="glabel">Photo <span>— a photo from disk, or one of the two synthetic samples</span></p>
+        <div class="row">
+          <label class="btn file-btn">Choose photo…
+            <input type="file" id="file" accept="image/*">
+          </label>
+          <button class="btn quiet" id="s54" type="button">Sample 54.0 Hz</button>
+          <button class="btn quiet" id="s47" type="button">Sample 47.5 Hz</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <p class="glabel">Print and scale <span>— speed of the tower wall, and millimetres per pixel of the photo</span></p>
+        <div class="row fill">
+          <label class="field">Speed, mm/s
+            <input type="number" id="speed" value="120" min="1" step="1" inputmode="decimal">
+          </label>
+          <label class="field">Scale, mm/px
+            <input type="number" id="mmpx" value="0.05" min="0.0001" step="0.001" inputmode="decimal">
+          </label>
+        </div>
+      </div>
+
+      <div class="group">
+        <p class="glabel">Strip on the photo <span>— drag on the photo, or type pixels</span></p>
+        <div class="row fill">
+          <label class="field roi">x0 <input type="number" id="x0" value="40" step="1"></label>
+          <label class="field roi">y0 <input type="number" id="y0" value="60" step="1"></label>
+          <label class="field roi">x1 <input type="number" id="x1" value="440" step="1"></label>
+          <label class="field roi">y1 <input type="number" id="y1" value="180" step="1"></label>
+        </div>
+      </div>
+    </section>
+
+    <section class="reading" aria-label="Reading">
+      <p class="label">Ringing frequency</p>
+      <div class="hz pending" id="hzbox">
+        <span class="num" id="hz">—</span><span class="unit">Hz</span>
+      </div>
+      <dl class="facts">
+        <dt>Ripple period</dt><dd id="f-period">—</dd>
+        <dt>Wavelength</dt><dd id="f-lambda">—</dd>
+        <dt>Confidence</dt><dd id="f-conf">—</dd>
+      </dl>
+
+      <p class="status" id="status" aria-live="polite">
+        <span class="line"><span class="dot" aria-hidden="true"></span><span id="status-line">Waiting for a photo</span></span>
+        <span class="sub" id="status-sub">Load a photo or a sample to start.</span>
+      </p>
+
+      <div class="section picks">
+        <div>
+          <p class="label">Toolhead</p>
+          <div class="seg" role="group" aria-label="Toolhead" id="heads">
+            <button type="button" data-head="0" aria-pressed="true">T0</button>
+            <button type="button" data-head="1" aria-pressed="false">T1</button>
+            <button type="button" data-head="2" aria-pressed="false">T2</button>
+            <button type="button" data-head="3" aria-pressed="false">T3</button>
+          </div>
+        </div>
+        <div>
+          <p class="label">Axis</p>
+          <div class="seg" role="group" aria-label="Axis" id="axes">
+            <button type="button" data-axis="x" aria-pressed="true">X</button>
+            <button type="button" data-axis="y" aria-pressed="false">Y</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
+        <p class="label">Suggested command</p>
+        <div class="cmdbox">
+          <code id="cmd">SET_HEAD_SHAPER HEAD=0 SHAPER_FREQ_X=0 SHAPER_TYPE_X=mzv</code>
+          <button class="copy" id="copy" type="button">Copy</button>
+        </div>
+        <span class="copied" id="copied" aria-live="polite"></span>
+      </div>
+    </section>
+  </div>
+
+  <section class="traces" aria-label="Signal">
+    <div class="head">
+      <h2>What the measurement sees</h2>
+      <span class="legend">brightness averaged down the strip, then the autocorrelation of that profile</span>
+    </div>
+    <canvas id="trace" role="img" aria-label="Brightness profile across the strip and its autocorrelation, with the detected period and peak marked"></canvas>
+  </section>
+
+  <footer class="foot">
+    <p>Frequency = print speed ÷ wavelength. The wavelength is the ripple the toolhead leaves after each corner: brightness averaged down the strip → linear detrend + moving average → autocorrelation → parabolic peak. The same math runs in <span class="mono">tools/ringing_analyzer.py</span>.</p>
+    <p>Measure the photo scale from a ruler in the frame, or pass the strip's real width. Scale error carries 1:1 into the frequency.</p>
+  </footer>
+</main>
 
 <script>
 (function () {
   "use strict";
-  var img = null, gray = null, W = 0, H = 0;
-  var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
-  var out = document.getElementById('out'), go = document.getElementById('go');
-  var el = function (id) { return document.getElementById(id); };
-  var x0 = el('x0'), y0 = el('y0'), x1 = el('x1'), y1 = el('y1');
-  var speed_el = el('speed'), mmpx_el = el('mmpx');
+  var $ = function (id) { return document.getElementById(id); };
+  var photo = $("photo"), pctx = photo.getContext("2d");
+  var trace = $("trace"), tctx = trace.getContext("2d");
+  var state = { img: null, W: 0, H: 0, gray: null, head: 0, axis: "x", result: null };
+  var el = {
+    hz: $("hz"), hzbox: $("hzbox"), period: $("f-period"), lambda: $("f-lambda"),
+    conf: $("f-conf"), status: $("status"), statusLine: $("status-line"), statusSub: $("status-sub"),
+    cmd: $("cmd"), copied: $("copied"), x0: $("x0"), y0: $("y0"), x1: $("x1"), y1: $("y1"),
+    speed: $("speed"), mmpx: $("mmpx"), empty: $("empty")
+  };
+  var INK = "#131815", INK2 = "#3d4842", RULE = "#c4cbc1", RULE2 = "#8f9a92", SIG = "#b02a0f", WELL = "#e6e9e2";
 
-  function setImage(src, name) {
+  function roi() { return [+el.x0.value, +el.y0.value, +el.x1.value, +el.y1.value]; }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+  function setImage(im, name) {
+    state.img = im; state.W = im.naturalWidth; state.H = im.naturalHeight;
+    photo.width = state.W; photo.height = state.H;
+    photo.hidden = false; el.empty.hidden = true;
+    pctx.drawImage(im, 0, 0);
+    var data = pctx.getImageData(0, 0, state.W, state.H).data;
+    var g = new Uint8Array(state.W * state.H);
+    for (var i = 0, p = 0; i < g.length; i++, p += 4) g[i] = (data[p] * 299 + data[p + 1] * 587 + data[p + 2] * 114) / 1000 | 0;
+    state.gray = g;
+    analyze(name);
+  }
+
+  function loadUrl(url, name, roiBox) {
     var im = new Image();
     im.onload = function () {
-      img = im; W = im.naturalWidth; H = im.naturalHeight;
-      cv.width = W; cv.height = H;
-      ctx.drawImage(im, 0, 0);
-      var data = ctx.getImageData(0, 0, W, H).data;
-      gray = new Uint8Array(W * H);
-      for (var i = 0, p = 0; i < gray.length; i++, p += 4) {
-        gray[i] = (data[p] * 299 + data[p + 1] * 587 + data[p + 2] * 114) / 1000 | 0;
-      }
-      drawRoi();
-      go.disabled = false;
-      out.textContent = 'Loaded ' + name + ' (' + W + 'x' + H + ')';
+      if (roiBox) { el.x0.value = roiBox[0]; el.y0.value = roiBox[1]; el.x1.value = roiBox[2]; el.y1.value = roiBox[3]; }
+      else { el.x0.value = Math.round(im.naturalWidth * .08); el.y0.value = Math.round(im.naturalHeight * .30);
+             el.x1.value = Math.round(im.naturalWidth * .92); el.y1.value = Math.round(im.naturalHeight * .70); }
+      setImage(im, name);
     };
-    im.onerror = function () { out.textContent = 'Could not load ' + name; };
-    im.src = src;
-  }
-
-  function roi() {
-    return [ +x0.value, +y0.value, +x1.value, +y1.value ];
-  }
-
-  function drawRoi() {
-    if (!img) return;
-    ctx.drawImage(img, 0, 0);
-    var r = roi();
-    ctx.strokeStyle = '#5eead4'; ctx.lineWidth = 2;
-    ctx.strokeRect(r[0], r[1], r[2] - r[0], r[3] - r[1]);
-    ctx.fillStyle = 'rgba(94,234,212,.12)';
-    ctx.fillRect(r[0], r[1], r[2] - r[0], r[3] - r[1]);
+    im.onerror = function () { msg("Could not load " + name + ".", "Unreadable sample", "Try the other sample or a photo from disk."); };
+    im.src = url;
   }
 
   function profile(r) {
-    var x0 = Math.max(0, r[0]), y0 = Math.max(0, r[1]);
-    var x1 = Math.min(W, r[2]), y1 = Math.min(H, r[3]);
-    var n = x1 - x0, out = new Float64Array(n);
+    var x0 = clamp(Math.min(r[0], r[2]), 0, state.W), x1 = clamp(Math.max(r[0], r[2]), 0, state.W);
+    var y0 = clamp(Math.min(r[1], r[3]), 0, state.H), y1 = clamp(Math.max(r[1], r[3]), 0, state.H);
+    var n = x1 - x0;
     if (n < 16 || y1 - y0 < 4) return null;
-    for (var y = y0; y < y1; y++) {
-      for (var i = 0; i < n; i++) out[i] += gray[y * W + x0 + i];
-    }
-    for (var k = 0; k < n; k++) out[k] /= (y1 - y0);
+    var out = new Float64Array(n), y, i;
+    for (y = y0; y < y1; y++) { var row = y * state.W; for (i = 0; i < n; i++) out[i] += state.gray[row + x0 + i]; }
+    for (i = 0; i < n; i++) out[i] /= (y1 - y0);
     return out;
   }
 
   function detrend(sig) {
-    // linear detrend (least squares), then moving average window n/6 (odd)
-    var n = sig.length, m = 0, i;
+    var n = sig.length, i, m = 0;
     for (i = 0; i < n; i++) m += sig[i];
     m /= n;
     var xm = (n - 1) / 2, sxx = 0, sxy = 0;
     for (i = 0; i < n; i++) { sxx += (i - xm) * (i - xm); sxy += (i - xm) * (sig[i] - m); }
-    var b = sxx ? sxy / sxx : 0;
-    var lin = new Float64Array(n);
+    var b = sxx ? sxy / sxx : 0, lin = new Float64Array(n);
     for (i = 0; i < n; i++) lin[i] = sig[i] - (m + b * (i - xm));
     var w = Math.max(5, Math.floor(n / 6)); if (w % 2 === 0) w += 1;
     var half = w >> 1, out = new Float64Array(n);
@@ -132,56 +362,290 @@
     return out;
   }
 
-  function analyze() {
-    var r = roi();
-    var prof = profile(r);
-    if (!prof) { out.textContent = 'ROI too small (need >=16 px wide, >=4 px tall).'; return; }
-    var s = detrend(prof), n = s.length, maxLag = Math.max(4, Math.floor(n / 3));
-    var energy = 0, i;
-    for (i = 0; i < n; i++) energy += s[i] * s[i];
-    if (!energy) { out.textContent = 'Flat image in ROI.'; return; }
-    var ac = new Float64Array(maxLag + 1); ac[0] = 1;
-    for (var lag = 1; lag <= maxLag; lag++) {
-      var t = 0; for (i = 0; i < n - lag; i++) t += s[i] * s[i + lag];
-      ac[lag] = t / energy;
-    }
-    var peaks = [];
-    for (lag = 2; lag < maxLag; lag++) {
-      if (ac[lag] > ac[lag - 1] && ac[lag] >= ac[lag + 1] && ac[lag] > 0.05) peaks.push(lag);
-    }
+  function autocorr(sig) {
+    var n = sig.length, energy = 0, i, lag;
+    for (i = 0; i < n; i++) energy += sig[i] * sig[i];
+    var maxLag = Math.max(4, Math.floor(n / 3));
+    var ac = new Float64Array(maxLag + 1);
+    if (!energy) return { ac: ac, maxLag: maxLag };
+    ac[0] = 1;
+    for (lag = 1; lag <= maxLag; lag++) { var t = 0; for (i = 0; i < n - lag; i++) t += sig[i] * sig[i + lag]; ac[lag] = t / energy; }
+    return { ac: ac, maxLag: maxLag };
+  }
+
+  function findPeriod(ac, maxLag) {
+    var lag, peaks = [];
+    for (lag = 2; lag < maxLag; lag++) if (ac[lag] > ac[lag - 1] && ac[lag] >= ac[lag + 1] && ac[lag] > 0.05) peaks.push(lag);
     var pl, conf;
     if (!peaks.length) {
       pl = 2; for (lag = 2; lag < maxLag; lag++) if (ac[lag] > ac[pl]) pl = lag;
       conf = Math.max(0, ac[pl]);
     } else {
       var top = 0; peaks.forEach(function (p) { if (ac[p] > top) top = ac[p]; });
-      pl = peaks.filter(function (p) { return ac[p] >= 0.5 * top; })[0];
-      conf = ac[pl];
+      pl = peaks.filter(function (p) { return ac[p] >= 0.5 * top; })[0]; conf = ac[pl];
     }
     var a = ac[pl - 1], b = ac[pl], c = ac[pl + 1], d = a - 2 * b + c;
-    var period = pl + (d ? 0.5 * (a - c) / d : 0);
-    var mmpx = +mmpx_el.value, speed = +speed_el.value;
-    if (!(mmpx > 0) || !(speed > 0)) { out.textContent = 'speed and mm/px must be positive.'; return; }
-    var lambda_mm = period * mmpx, freq = speed / lambda_mm;
-    var reliable = conf >= 0.2;
-    out.innerHTML =
-      '<span class="big">' + freq.toFixed(2) + ' Hz</span>\n' +
-      'ripple ' + period.toFixed(2) + ' px = ' + lambda_mm.toFixed(3) + ' mm at ' + speed + ' mm/s\n' +
-      'confidence ' + conf.toFixed(2) + (reliable ? ' (reliable)' : ' <span class="warn">(unreliable: no clear ripple - do not store this)</span>') + '\n' +
-      (reliable ? 'suggested: SET_HEAD_SHAPER HEAD=0 SHAPER_TYPE=mzv SHAPER_FREQ=' + freq.toFixed(1) + '\n' : '');
-    drawRoi();
+    return { lag: pl + (d ? 0.5 * (a - c) / d : 0), conf: conf };
   }
 
-  document.getElementById('file').addEventListener('change', function (e) {
-    var f = e.target.files[0]; if (!f) return;
-    var fr = new FileReader();
-    fr.onload = function () { setImage(fr.result, f.name); };
-    fr.readAsDataURL(f);
+  function analyze() {
+    if (!state.gray) return;
+    var prof = profile(roi());
+    if (!prof) { msg("The strip is too small.", "Strip is too small", "Drag a wider band across the wall — at least 16 px wide and 4 px tall."); return; }
+    var sig = detrend(prof), res = autocorr(sig);
+    if (!res.ac[0]) { msg("Flat strip.", "No ripple in this strip", "Move the strip onto the wall's ripple, not the background."); return; }
+    var per = findPeriod(res.ac, res.maxLag), speed = +el.speed.value, mmpx = +el.mmpx.value;
+    if (!(speed > 0) || !(mmpx > 0)) { msg("Bad numbers.", "Speed and scale must be positive", "Speed is the print speed of the tower wall; scale is millimetres per pixel of the photo."); return; }
+    var lambda = per.lag * mmpx, freq = speed / lambda, reliable = per.conf >= 0.2;
+    state.result = { sig: sig, ac: res.ac, lag: per.lag, conf: per.conf, lambda: lambda, freq: freq, reliable: reliable };
+    render(); drawPhoto(); drawTrace();
+  }
+
+  function render() {
+    var r = state.result;
+    el.hzbox.classList.remove("pending");
+    el.hzbox.classList.toggle("muted", !r.reliable);
+    el.hz.textContent = r.freq.toFixed(1);
+    el.period.textContent = r.lag.toFixed(2) + " px";
+    el.lambda.textContent = r.lambda.toFixed(3) + " mm";
+    el.conf.textContent = r.conf.toFixed(2);
+    if (r.reliable) {
+      el.status.className = "status ok";
+      el.statusLine.textContent = "Ripple detected";
+      el.statusSub.textContent = "Copy the command below, or move the strip and compare.";
+    } else {
+      el.status.className = "status warn";
+      el.statusLine.textContent = "No clear ripple";
+      el.statusSub.textContent = "Confidence " + r.conf.toFixed(2) + " is below 0.20. Widen the strip, put it on a wall face, or check the scale — don't store this number.";
+    }
+    el.cmd.textContent = command(r.freq);
+  }
+
+  function msg(text, line, sub) {
+    el.hzbox.classList.remove("pending"); el.hzbox.classList.add("muted");
+    el.hz.textContent = "\u2014";
+    el.status.className = "status warn";
+    el.statusLine.textContent = line; el.statusSub.textContent = sub;
+    el.period.textContent = "\u2014"; el.lambda.textContent = "\u2014"; el.conf.textContent = "\u2014";
+    el.cmd.textContent = command(0);
+  }
+
+  function command(freq) {
+    var ax = state.axis.toUpperCase();
+    return "SET_HEAD_SHAPER HEAD=" + state.head + " SHAPER_FREQ_" + ax + "=" + freq.toFixed(1) +
+           " SHAPER_TYPE_" + ax + "=mzv";
+  }
+
+  function drawPhoto() {
+    if (!state.img) return;
+    pctx.drawImage(state.img, 0, 0);
+    var r = roi(), x = Math.min(r[0], r[2]), y = Math.min(r[1], r[3]), w = Math.abs(r[2] - r[0]), h = Math.abs(r[3] - r[1]);
+    pctx.save();
+    pctx.fillStyle = "rgba(176,42,15,.10)"; pctx.strokeStyle = SIG; pctx.lineWidth = Math.max(1, state.W / 480);
+    pctx.fillRect(x, y, w, h); pctx.strokeRect(x + .5, y + .5, w, h);
+    var s = Math.max(7, state.W / 80), halo = s + 3;
+    pctx.fillStyle = "#f8f9f5";
+    [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].forEach(function (c) { pctx.fillRect(c[0] - halo / 2, c[1] - halo / 2, halo, halo); });
+    pctx.fillStyle = SIG;
+    [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].forEach(function (c) { pctx.fillRect(c[0] - s / 2, c[1] - s / 2, s, s); });
+    pctx.restore();
+  }
+
+  function fitCanvas(c) {
+    var dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    return { w: w, h: h, dpr: dpr };
+  }
+
+  function niceStep(maxVal, target) {
+    var raw = maxVal / target, mag = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10));
+    var norm = raw / mag, step;
+    if (norm <= 1) step = 1; else if (norm <= 2) step = 2; else if (norm <= 5) step = 5; else step = 10;
+    return step * mag;
+  }
+
+  function drawTrace() {
+    var f = fitCanvas(trace);
+    tctx.setTransform(f.dpr, 0, 0, f.dpr, 0, 0);
+    tctx.clearRect(0, 0, f.w, f.h);
+    var r = state.result;
+    var TL = 6, L = 26, R = 6, titleH = 24, axisH = 20, gap = 16;
+    var panelH = (f.h - 2 * titleH - 2 * axisH - gap) / 2;
+    tctx.textBaseline = "alphabetic";
+
+    function panelTitle(text, right, top) {
+      tctx.font = "600 13px Archivo, sans-serif"; tctx.fillStyle = INK; tctx.textAlign = "left";
+      tctx.fillText(text, TL, top + 14);
+      tctx.font = "400 11.5px 'Plex Mono', monospace"; tctx.fillStyle = INK2; tctx.textAlign = "right";
+      tctx.textBaseline = "alphabetic";
+      tctx.fillText(right, f.w - R, top + 14);
+      tctx.textAlign = "left";
+    }
+    function haloText(text, x, y, align) {
+      tctx.textAlign = align || "left";
+      tctx.lineJoin = "round";
+      tctx.strokeStyle = "#f8f9f5"; tctx.lineWidth = 4;
+      tctx.strokeText(text, x, y);
+      tctx.fillStyle = SIG; tctx.fillText(text, x, y);
+      tctx.textAlign = "left";
+    }
+    function axis(xMax, y) {
+      tctx.strokeStyle = RULE2; tctx.lineWidth = 1;
+      tctx.beginPath(); tctx.moveTo(L, y); tctx.lineTo(f.w - R, y); tctx.stroke();
+      var step = niceStep(xMax, 4);
+      tctx.font = "400 11px 'Plex Mono', monospace"; tctx.fillStyle = INK2; tctx.textAlign = "center";
+      for (var v = 0; v <= xMax + 1e-9; v += step) {
+        var x = L + (v / xMax) * (f.w - L - R);
+        tctx.beginPath(); tctx.moveTo(x, y); tctx.lineTo(x, y - 4); tctx.stroke();
+        if (v > 0) {
+          var last = (v + step > xMax + 1e-9);
+          tctx.textAlign = (last && x > f.w - R - 18) ? "right" : "center";
+          tctx.fillText(String(Math.round(v)), tctx.textAlign === "right" ? f.w - R : x, y + 14);
+        }
+      }
+      var lastTick = Math.floor(xMax / step) * step;
+      if (xMax - lastTick > step * 0.5) {
+        tctx.textAlign = "right";
+        tctx.beginPath(); tctx.moveTo(f.w - R, y); tctx.lineTo(f.w - R, y - 4); tctx.stroke();
+        tctx.fillText(String(Math.round(xMax)), f.w - R, y + 14);
+      }
+      tctx.textAlign = "center"; tctx.fillText("0", L, y + 14);
+      tctx.textAlign = "left";
+    }
+
+    // --- panel 1: brightness profile ------------------------------------
+    var top1 = 0, plot1 = top1 + titleH, bot1 = plot1 + panelH;
+    var bandTop = plot1 + 6, bandBot = bot1 - 20, mid1 = (bandTop + bandBot) / 2;
+    panelTitle("Brightness across the strip", "strip, px", top1);
+    if (r) {
+      var s = r.sig, n = s.length, mx = 0, i;
+      for (i = 0; i < n; i++) mx = Math.max(mx, Math.abs(s[i]));
+      tctx.strokeStyle = RULE; tctx.lineWidth = 1;
+      tctx.beginPath(); tctx.moveTo(L, mid1); tctx.lineTo(f.w - R, mid1); tctx.stroke();
+      tctx.fillStyle = RULE2; tctx.font = "400 10.5px 'Plex Mono', monospace"; tctx.textAlign = "left";
+      tctx.fillText("+1", TL, bandTop + 8); tctx.fillText("0", TL, mid1 - 3); tctx.fillText("-1", TL, bandBot - 1);
+      if (mx > 0) {
+        tctx.beginPath();
+        for (i = 0; i < n; i++) {
+          var x = L + (i / (n - 1)) * (f.w - L - R);
+          var y = mid1 - (s[i] / mx) * ((bandBot - bandTop) * 0.46);
+          if (i === 0) tctx.moveTo(x, y); else tctx.lineTo(x, y);
+        }
+        tctx.strokeStyle = INK; tctx.lineWidth = 1.5; tctx.stroke();
+        var px = (f.w - L - R) / (n - 1), xa = L, xb = L + r.lag * px, by = bot1 - 8;
+        tctx.strokeStyle = SIG; tctx.lineWidth = 1.5;
+        tctx.beginPath(); tctx.moveTo(xa, by); tctx.lineTo(xb, by);
+        tctx.moveTo(xa, by - 4); tctx.lineTo(xa, by + 4); tctx.moveTo(xb, by - 4); tctx.lineTo(xb, by + 4); tctx.stroke();
+        tctx.font = "600 11.5px 'Plex Mono', monospace";
+        var pl = "1 period = " + r.lag.toFixed(1) + " px";
+        var pw = tctx.measureText(pl).width;
+        var plx = xb + 8 + pw > f.w - R ? xb - 8 - pw : xb + 8;
+        haloText(pl, Math.max(L, plx), by - 5, "left");
+      }
+      axis(n, bot1);
+    }
+
+    // --- panel 2: autocorrelation ---------------------------------------
+    var top2 = bot1 + axisH + gap, plot2 = top2 + titleH, bot2 = plot2 + panelH;
+    panelTitle("Autocorrelation of that profile", "lag, px", top2);
+    if (r) {
+      var ac = r.ac, m = ac.length, j;
+      var y1 = plot2 + 12, y0 = bot2 - 6;
+      tctx.strokeStyle = RULE; tctx.lineWidth = 1;
+      tctx.beginPath(); tctx.moveTo(L, y1); tctx.lineTo(f.w - R, y1); tctx.moveTo(L, y0); tctx.lineTo(f.w - R, y0); tctx.stroke();
+      tctx.font = "400 10.5px 'Plex Mono', monospace"; tctx.fillStyle = RULE2;
+      tctx.fillText("1", TL, y1 - 3); tctx.fillText("0", TL, y0 - 3);
+      tctx.beginPath();
+      for (j = 0; j < m; j++) {
+        var xx = L + (j / (m - 1)) * (f.w - L - R);
+        var yy = y0 - Math.max(0, Math.min(1, ac[j])) * (y0 - y1);
+        if (j === 0) tctx.moveTo(xx, yy); else tctx.lineTo(xx, yy);
+      }
+      tctx.strokeStyle = INK; tctx.lineWidth = 1.5; tctx.stroke();
+      var pkx = L + (r.lag / (m - 1)) * (f.w - L - R);
+      var pky = y0 - clamp(ac[Math.round(r.lag)], 0, 1) * (y0 - y1);
+      tctx.strokeStyle = SIG; tctx.lineWidth = 1; tctx.setLineDash([2, 3]);
+      tctx.beginPath(); tctx.moveTo(pkx, y0); tctx.lineTo(pkx, pky); tctx.stroke(); tctx.setLineDash([]);
+      tctx.fillStyle = SIG; tctx.beginPath(); tctx.arc(pkx, pky, 4.5, 0, Math.PI * 2); tctx.fill();
+      tctx.font = "600 11.5px 'Plex Mono', monospace";
+      var lbl = "peak at lag " + r.lag.toFixed(1) + " px, r = " + r.conf.toFixed(2);
+      var lw = tctx.measureText(lbl).width;
+      var lx = pkx + 12 + lw > f.w - R ? pkx - 12 - lw : pkx + 12;
+      haloText(lbl, Math.max(L, lx), Math.max(plot2 + 14, pky - 9), "left");
+      axis(m - 1, bot2);
+    }
+  }
+
+  var drag = null;
+  function imgPoint(ev) {
+    var b = photo.getBoundingClientRect();
+    return [clamp((ev.clientX - b.left) * state.W / b.width, 0, state.W),
+            clamp((ev.clientY - b.top) * state.H / b.height, 0, state.H)];
+  }
+  photo.addEventListener("pointerdown", function (ev) {
+    if (!state.gray) return;
+    photo.setPointerCapture(ev.pointerId); drag = imgPoint(ev);
+    el.x0.value = Math.round(drag[0]); el.y0.value = Math.round(drag[1]);
+    el.x1.value = Math.round(drag[0]); el.y1.value = Math.round(drag[1]);
   });
-  document.getElementById('load54').addEventListener('click', function () { setImage('synth_54hz.png', 'synth_54hz.png'); });
-  document.getElementById('load47').addEventListener('click', function () { setImage('synth_47_5hz.png', 'synth_47_5hz.png'); });
-  go.addEventListener('click', analyze);
-  window.__analyzer = { analyze: analyze, setImage: setImage };  // for automated checks
+  photo.addEventListener("pointermove", function (ev) {
+    if (!drag) return;
+    var p = imgPoint(ev);
+    el.x0.value = Math.round(Math.min(drag[0], p[0])); el.y0.value = Math.round(Math.min(drag[1], p[1]));
+    el.x1.value = Math.round(Math.max(drag[0], p[0])); el.y1.value = Math.round(Math.max(drag[1], p[1]));
+    drawPhoto();
+  });
+  photo.addEventListener("pointerup", function () { if (drag) { drag = null; analyze(); } });
+  photo.addEventListener("pointercancel", function () { drag = null; });
+
+  $("file").addEventListener("change", function (ev) {
+    var f = ev.target.files && ev.target.files[0]; if (!f) return;
+    var url = URL.createObjectURL(f), im = new Image();
+    im.onload = function () {
+      URL.revokeObjectURL(url);
+      el.x0.value = Math.round(im.naturalWidth * .08); el.y0.value = Math.round(im.naturalHeight * .30);
+      el.x1.value = Math.round(im.naturalWidth * .92); el.y1.value = Math.round(im.naturalHeight * .70);
+      setImage(im, f.name);
+    };
+    im.onerror = function () { URL.revokeObjectURL(url); msg("", "That file is not an image this browser can read", "Try a PNG, JPEG or WebP photo."); };
+    im.src = url;
+  });
+
+  $("s54").addEventListener("click", function () { loadUrl("synth_54hz.png", "synth_54hz.png", [40, 60, 440, 180]); });
+  $("s47").addEventListener("click", function () { loadUrl("synth_47_5hz.png", "synth_47_5hz.png", [40, 60, 440, 180]); });
+
+  [el.x0, el.y0, el.x1, el.y1, el.speed, el.mmpx].forEach(function (inp) {
+    inp.addEventListener("input", function () { drawPhoto(); analyze(); });
+  });
+
+  function pickGroup(groupId, attr, onPick) {
+    var g = $(groupId);
+    g.addEventListener("click", function (ev) {
+      var b = ev.target.closest("button"); if (!b) return;
+      Array.prototype.forEach.call(g.querySelectorAll("button"), function (x) {
+        x.setAttribute("aria-pressed", x === b ? "true" : "false");
+      });
+      onPick(b.getAttribute(attr));
+    });
+  }
+  pickGroup("heads", "data-head", function (v) { state.head = +v; if (state.result) el.cmd.textContent = command(state.result.freq); });
+  pickGroup("axes", "data-axis", function (v) { state.axis = v; if (state.result) el.cmd.textContent = command(state.result.freq); });
+
+  $("copy").addEventListener("click", function () {
+    var text = el.cmd.textContent;
+    var btn = $("copy");
+    var done = function () {
+      el.copied.textContent = "Copied.";
+      btn.textContent = "Copied";
+      setTimeout(function () { el.copied.textContent = ""; btn.textContent = "Copy"; }, 1800);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { el.copied.textContent = "Select the line and copy it."; });
+    } else { el.copied.textContent = "Select the line and copy it."; }
+  });
+
+  window.addEventListener("resize", drawTrace);
+  window.__analyzer = { analyze: analyze, loadUrl: loadUrl, state: state };
 })();
 </script>
 </body>
