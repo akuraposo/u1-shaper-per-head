@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "example": true,
+  "note": "PLACEHOLDER VALUES - not measured on a printer. Measure each toolhead with tools/ringing_tower.py + tools/ringing_analyzer.py (or SHAPER_CALIBRATE with an accelerometer) and write the real numbers with SET_HEAD_SHAPER. Heads without an entry keep the stock shaper (fallback: global).",
+  "heads": {
+    "0": {
+      "x": {"type": "mzv", "freq": 54.0, "damping_ratio": 0.1},
+      "y": {"type": "mzv", "freq": 47.5, "damping_ratio": 0.1}
+    },
+    "1": {
+      "x": {"type": "mzv", "freq": 57.8, "damping_ratio": 0.1},
+      "y": {"type": "mzv", "freq": 50.6, "damping_ratio": 0.1}
+    },
+    "2": {
+      "x": {"type": "mzv", "freq": 51.2, "damping_ratio": 0.1},
+      "y": {"type": "mzv", "freq": 45.9, "damping_ratio": 0.1}
+    },
+    "3": {
+      "x": {"type": "ei", "freq": 59.5, "damping_ratio": 0.1},
+      "y": {"type": "mzv", "freq": 49.8, "damping_ratio": 0.1}
+    }
+  }
+}

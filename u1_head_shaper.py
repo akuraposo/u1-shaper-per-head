@@ -1,0 +1,325 @@
+# U1 Head Shaper - per-toolhead input shaper switching for the Snapmaker U1
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Klipper extra for the Snapmaker U1 (Snapmaker/u1-klipper).
+#
+# Why this exists
+# ---------------
+# The stock U1 firmware keeps ONE input shaper for all four toolheads:
+#   klippy/extras/input_shaper.py:12   SHAPER_CONFIG_FILE = "input_shaper.json"
+#   klippy/extras/input_shaper.py:13   DEFAULT_SHAPER_CONFIG = {axis_x: mzv 54 Hz,
+#                                                             axis_y: mzv 47.5 Hz}
+# The file has no notion of a toolhead.  Each toolhead is a separate assembly
+# (nozzle, heater, thermistor, fan, screws, tolerances), so its resonance is
+# its own.  This module stores one shaper per toolhead in its own JSON file and
+# switches the active shaper when the firmware announces a tool change:
+#   klippy/kinematics/extruder.py:1317 and :1817
+#       self.printer.send_event("extruder:activate_extruder")
+#
+# Why not just call SET_INPUT_SHAPER from the T0..T3 macros
+# ---------------------------------------------------------
+# cmd_SET_INPUT_SHAPER() ends with self._save_input_shaper_params()
+# (klippy/extras/input_shaper.py:223), which rewrites the global
+# input_shaper.json on every call.  A macro that switched per toolhead would
+# therefore overwrite the printer's stock calibration on every tool change.
+# This module updates the shaper objects and calls _update_input_shaping()
+# directly, and never calls _save_input_shaper_params().
+#
+# Config (printer.cfg):
+#   [u1_head_shaper]
+#   json_path: ~/printer_data/config/shaper_per_head.json
+#   fallback: global        # global (stock shaper for heads without an entry) | none
+#   dry_run: False          # True: log what would be applied, change nothing
+#
+# G-code commands:
+#   GET_HEAD_SHAPER                       report active head, live and stored values
+#   SET_HEAD_SHAPER HEAD=1 SHAPER_TYPE=mzv SHAPER_FREQ=58.4 [DAMPING_RATIO=0.1]
+#   SET_HEAD_SHAPER HEAD=1 SHAPER_FREQ_X=58.4 SHAPER_FREQ_Y=51.0
+#   RELOAD_HEAD_SHAPER                    re-read the JSON file
+
+import json
+import logging
+import os
+import tempfile
+
+AXES = ('x', 'y')
+SHAPER_TYPES = ('zv', 'mzv', 'zvd', 'ei', '2hump_ei', '3hump_ei')
+FREQ_MAX = 400.0
+
+
+def validate_axis_entry(axis, entry):
+    """Validate one axis entry and return a clean dict."""
+    if not isinstance(entry, dict):
+        raise ValueError('axis %s: entry must be an object' % axis)
+    shaper_type = str(entry.get('type', '')).lower()
+    if shaper_type not in SHAPER_TYPES:
+        raise ValueError('axis %s: unknown shaper type %r' % (axis, entry.get('type')))
+    freq = float(entry.get('freq', 0.0))
+    if not (0.0 <= freq <= FREQ_MAX):
+        raise ValueError('axis %s: freq %r outside 0..%g' % (axis, freq, FREQ_MAX))
+    damping = float(entry.get('damping_ratio', 0.1))
+    if not (0.0 <= damping < 1.0):
+        raise ValueError('axis %s: damping_ratio %r outside 0..1' % (axis, damping))
+    return {'type': shaper_type, 'freq': freq, 'damping_ratio': damping}
+
+
+def load_heads(path):
+    """Read a shaper_per_head.json file -> {head_index: {'x': .., 'y': ..}}.
+
+    Malformed heads are logged and skipped, never fatal.
+    """
+    with open(path, 'r', encoding='utf-8') as fh:
+        raw = json.load(fh)
+    if not isinstance(raw, dict):
+        raise ValueError('top level must be an object')
+    src = raw.get('heads', raw)
+    if not isinstance(src, dict):
+        raise ValueError('"heads" must be an object')
+    heads = {}
+    for key, value in src.items():
+        try:
+            idx = int(key)
+            if idx < 0:
+                raise ValueError('negative head index')
+        except (TypeError, ValueError):
+            logging.warning('u1_head_shaper: ignoring head key %r', key)
+            continue
+        try:
+            if not isinstance(value, dict):
+                raise ValueError('head entry must be an object')
+            heads[idx] = {axis: validate_axis_entry(axis, value[axis]) for axis in AXES}
+        except (KeyError, ValueError) as exc:
+            logging.warning('u1_head_shaper: ignoring head %s: %s', key, exc)
+    return heads
+
+
+class HeadShaper:
+    def __init__(self, config):
+        self.printer = config.get_printer()
+        self.gcode = self.printer.lookup_object('gcode')
+        default_path = '~/printer_data/config/shaper_per_head.json'
+        self.json_path = os.path.expanduser(config.get('json_path', default_path))
+        self.fallback = str(config.get('fallback', 'global')).lower()
+        if self.fallback not in ('global', 'none'):
+            raise config.error('fallback must be "global" or "none"')
+        self.dry_run = config.getboolean('dry_run', False)
+        self.heads = {}
+        self.global_params = None   # snapshot of the stock shaper, per axis
+        self.active = None          # active head index (int) or None
+        self.applied = None         # head index whose shaper is applied, None = stock
+        self._load_heads()
+        self.printer.register_event_handler('klippy:ready', self._on_ready)
+        self.printer.register_event_handler('extruder:activate_extruder', self._on_activate)
+        self.gcode.register_command('GET_HEAD_SHAPER', self.cmd_GET_HEAD_SHAPER,
+                                    desc=self.cmd_GET_HEAD_SHAPER_help)
+        self.gcode.register_command('SET_HEAD_SHAPER', self.cmd_SET_HEAD_SHAPER,
+                                    desc=self.cmd_SET_HEAD_SHAPER_help)
+        self.gcode.register_command('RELOAD_HEAD_SHAPER', self.cmd_RELOAD_HEAD_SHAPER,
+                                    desc=self.cmd_RELOAD_HEAD_SHAPER_help)
+
+    # ---- state -----------------------------------------------------------
+    def _input_shaper(self):
+        return self.printer.lookup_object('input_shaper', None)
+
+    def _load_heads(self):
+        try:
+            self.heads = load_heads(self.json_path)
+        except FileNotFoundError:
+            self.heads = {}
+            logging.info('u1_head_shaper: %s not found, no per-head shaper yet', self.json_path)
+        except Exception as exc:
+            self.heads = {}
+            logging.warning('u1_head_shaper: cannot read %s: %s', self.json_path, exc)
+
+    def _snapshot_global(self):
+        ish = self._input_shaper()
+        if ish is None:
+            return None
+        snap = {}
+        for shaper in ish.shapers:
+            params = shaper.params
+            snap[shaper.axis.lower()] = {
+                'type': params.shaper_type,
+                'freq': float(params.shaper_freq),
+                'damping_ratio': float(params.damping_ratio),
+            }
+        return snap
+
+    def _current_head(self):
+        toolhead = self.printer.lookup_object('toolhead', None)
+        if toolhead is None:
+            return None
+        extruder = toolhead.get_extruder()
+        if extruder is None:
+            return None
+        idx = getattr(extruder, 'extruder_index', None)
+        if idx is None:
+            idx = getattr(extruder, 'extruder_num', None)
+        if idx is None:
+            name = getattr(extruder, 'name', 'extruder')
+            tail = name[len('extruder'):] if name.startswith('extruder') else ''
+            idx = int(tail) if tail.isdigit() else 0
+        return int(idx)
+
+    def _live_params(self):
+        ish = self._input_shaper()
+        if ish is None:
+            return None
+        out = {}
+        for shaper in ish.shapers:
+            params = shaper.params
+            out[shaper.axis.lower()] = {
+                'type': params.shaper_type,
+                'freq': round(float(params.shaper_freq), 3),
+                'damping_ratio': round(float(params.damping_ratio), 4),
+            }
+        return out
+
+    # ---- applying --------------------------------------------------------
+    def _apply_target(self, target, reason):
+        """Push target ({'x': entry, 'y': entry}) into the live input_shaper.
+
+        Updates the shaper objects and calls _update_input_shaping() only.
+        _save_input_shaper_params() is intentionally never called.
+        """
+        ish = self._input_shaper()
+        if ish is None:
+            logging.warning('u1_head_shaper: no [input_shaper] object, cannot apply (%s)', reason)
+            return False
+        if self.dry_run:
+            logging.info('u1_head_shaper: dry_run, would apply %s (%s)', target, reason)
+            return True
+        for shaper in ish.shapers:
+            entry = target.get(shaper.axis.lower())
+            if entry is None:
+                continue
+            params = shaper.params
+            params.shaper_type = entry['type']
+            params.shaper_freq = float(entry['freq'])
+            params.damping_ratio = float(entry.get('damping_ratio', 0.1))
+            shaper.n, shaper.A, shaper.T = params.get_shaper()
+        try:
+            ish._update_input_shaping()
+        except Exception:
+            logging.exception('u1_head_shaper: shaper update failed (%s), restoring stock shaper', reason)
+            if self.global_params is not None:
+                self._restore_global(reason + ': revert')
+            return False
+        logging.info('u1_head_shaper: applied %s (%s)', target, reason)
+        return True
+
+    def _restore_global(self, reason):
+        if self.global_params is None:
+            return False
+        ok = self._apply_target(self.global_params, reason)
+        if ok:
+            self.applied = None
+        return ok
+
+    # ---- events ----------------------------------------------------------
+    def _on_ready(self):
+        # InputShaper.connect() runs on klippy:connect, before klippy:ready.
+        self.global_params = self._snapshot_global()
+        self.active = self._current_head()
+        if self.global_params is None:
+            logging.warning('u1_head_shaper: [input_shaper] not found, module idle')
+            return
+        logging.info('u1_head_shaper: stock shaper %s, %d head(s) stored in %s',
+                     self.global_params, len(self.heads), self.json_path)
+        # The firmware activates a toolhead before klippy:ready; honour it now.
+        self._on_activate()
+
+    def _on_activate(self, *args):
+        head = self._current_head()
+        self.active = head
+        entry = self.heads.get(head) if head is not None else None
+        if entry is not None:
+            if self._apply_target(entry, 'activate T%s' % head):
+                self.applied = head
+            return
+        if self.fallback == 'global' and self.global_params is not None:
+            if self.applied is not None or self._live_differs_from_global():
+                self._restore_global('activate T%s: no entry, stock shaper' % head)
+            return
+        logging.info('u1_head_shaper: head %s has no entry (fallback=%s)', head, self.fallback)
+
+    def _live_differs_from_global(self):
+        live = self._live_params()
+        if live is None or self.global_params is None:
+            return False
+        for axis in AXES:
+            a, b = live.get(axis, {}), self.global_params.get(axis, {})
+            if (a.get('type'), round(a.get('freq', 0.0), 3)) != (b.get('type'), round(b.get('freq', 0.0), 3)):
+                return True
+        return False
+
+    # ---- persistence -----------------------------------------------------
+    def _save_heads(self):
+        data = {
+            'format': 1,
+            'note': 'One input shaper per Snapmaker U1 toolhead. Written by u1_head_shaper.py',
+            'heads': {str(k): {'x': v['x'], 'y': v['y']} for k, v in sorted(self.heads.items())},
+        }
+        directory = os.path.dirname(os.path.abspath(self.json_path)) or '.'
+        os.makedirs(directory, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=directory, prefix='.shaper_per_head.', suffix='.json')
+        with os.fdopen(fd, 'w', encoding='utf-8') as fh:
+            json.dump(data, fh, indent=2, sort_keys=True)
+            fh.write('\n')
+        os.replace(tmp, self.json_path)
+
+    # ---- commands --------------------------------------------------------
+    cmd_GET_HEAD_SHAPER_help = 'Report active head, live shaper and stored per-head shaper'
+    def cmd_GET_HEAD_SHAPER(self, gcmd):
+        lines = ['active head: %s' % ('T%s' % self.active if self.active is not None else 'unknown'),
+                 'applied: %s' % ('T%s' % self.applied if self.applied is not None else 'stock (global)'),
+                 'live: %s' % (self._live_params(),),
+                 'stock: %s' % (self.global_params,),
+                 'stored: %s' % (sorted(self.heads),)]
+        for idx in sorted(self.heads):
+            lines.append('  T%d: %s' % (idx, self.heads[idx]))
+        gcmd.respond_info('\n'.join(lines))
+
+    cmd_SET_HEAD_SHAPER_help = ('Store and apply a per-head shaper: '
+                                'SET_HEAD_SHAPER HEAD=0 SHAPER_FREQ=58.4 [SHAPER_TYPE=mzv] '
+                                '[DAMPING_RATIO=0.1] [SHAPER_FREQ_X=.. SHAPER_FREQ_Y=..]')
+    def cmd_SET_HEAD_SHAPER(self, gcmd):
+        head = gcmd.get_int('HEAD', None, minval=0, maxval=3)
+        if head is None:
+            raise gcmd.error('SET_HEAD_SHAPER needs HEAD=0..3')
+        base_type = gcmd.get('SHAPER_TYPE', None)
+        base_freq = gcmd.get_float('SHAPER_FREQ', None, minval=0., maxval=FREQ_MAX)
+        base_damp = gcmd.get_float('DAMPING_RATIO', None, minval=0., maxval=0.99)
+        entry = {'x': dict(self.heads.get(head, {}).get('x', {})),
+                 'y': dict(self.heads.get(head, {}).get('y', {}))}
+        for axis in AXES:
+            cur = entry[axis]
+            shaper_type = gcmd.get('SHAPER_TYPE_' + axis.upper(), base_type) or cur.get('type') or 'mzv'
+            freq = gcmd.get_float('SHAPER_FREQ_' + axis.upper(), base_freq if base_freq is not None else cur.get('freq', 0.0),
+                                  minval=0., maxval=FREQ_MAX)
+            damping = gcmd.get_float('DAMPING_RATIO_' + axis.upper(),
+                                     base_damp if base_damp is not None else cur.get('damping_ratio', 0.1),
+                                     minval=0., maxval=0.99)
+            try:
+                entry[axis] = validate_axis_entry(
+                    axis, {'type': shaper_type, 'freq': freq, 'damping_ratio': damping})
+            except ValueError as exc:
+                raise gcmd.error(str(exc))
+        self.heads[head] = entry
+        self._save_heads()
+        gcmd.respond_info('u1_head_shaper: stored T%d: %s' % (head, entry))
+        if self.active == head:
+            if self._apply_target(entry, 'SET_HEAD_SHAPER T%d' % head):
+                self.applied = head
+                gcmd.respond_info('u1_head_shaper: applied to live T%d' % head)
+
+    cmd_RELOAD_HEAD_SHAPER_help = 'Re-read the per-head shaper JSON file'
+    def cmd_RELOAD_HEAD_SHAPER(self, gcmd):
+        self._load_heads()
+        gcmd.respond_info('u1_head_shaper: loaded %d head(s): %s' % (len(self.heads), sorted(self.heads)))
+        if self.active is not None:
+            self._on_activate()
+
+
+def load_config(config):
+    return HeadShaper(config)

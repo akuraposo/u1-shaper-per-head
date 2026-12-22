@@ -1,0 +1,40 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  html,body{margin:0;padding:0;width:1600px;height:900px;overflow:hidden;background:#0b1020;font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;color:#e8eefc}
+  .wrap{position:absolute;inset:0;padding:64px 80px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;
+        background:radial-gradient(1200px 600px at 85% -10%,#1d3b7a 0%,rgba(29,59,122,0) 60%),radial-gradient(900px 500px at -10% 110%,#123c36 0%,rgba(18,60,54,0) 60%),#0b1020}
+  .kicker{font-size:22px;letter-spacing:.18em;text-transform:uppercase;color:#7fb2ff;font-weight:600}
+  h1{font-size:104px;line-height:1;margin:18px 0 10px;font-weight:800;letter-spacing:-2px}
+  h1 span{color:#5eead4}
+  .sub{font-size:34px;color:#b9c6e2;max-width:1150px;line-height:1.25}
+  .row{display:flex;gap:22px;margin-top:26px}
+  .card{flex:1;border:1px solid #2a3a63;border-radius:18px;padding:22px 24px;background:rgba(16,24,48,.72)}
+  .card .t{font-size:20px;color:#8fa5cc;letter-spacing:.08em;text-transform:uppercase}
+  .card .f{font-size:56px;font-weight:800;margin-top:6px}
+  .card .f small{font-size:22px;color:#8fa5cc;font-weight:600;margin-left:6px}
+  .card.t0{border-color:#3b6bd6}.card.t0 .f{color:#8ab4ff}
+  .card.t1{border-color:#2f9e8f}.card.t1 .f{color:#5eead4}
+  .card.t2{border-color:#b07a2a}.card.t2 .f{color:#f7c66b}
+  .card.t3{border-color:#a8558f}.card.t3 .f{color:#f2a3d8}
+  .note{font-size:23px;color:#a9b9d8;margin-top:24px;line-height:1.45}
+  .foot{position:absolute;left:80px;right:80px;bottom:52px;display:flex;justify-content:space-between;align-items:center;font-size:22px;color:#a9b9d8;border-top:1px solid #22304f;padding-top:22px}
+  .foot b{color:#e8eefc}
+  code{font-family:Consolas,Menlo,monospace;color:#cfe0ff}
+</style></head><body><div class="wrap">
+  <div>
+    <div class="kicker">Snapmaker U1 · Innovation Fund Phase 2 · U1 Hardware Sponsorship</div>
+    <h1>U1 Shaper<span>PerHead</span></h1>
+    <div class="sub">The stock firmware runs one input shaper for all four toolheads. Measure each head, store its own shaper, switch it on every tool change.</div>
+    <div class="row">
+      <div class="card t0"><div class="t">T0</div><div class="f">54.0<small>Hz</small></div></div>
+      <div class="card t1"><div class="t">T1</div><div class="f">57.8<small>Hz</small></div></div>
+      <div class="card t2"><div class="t">T2</div><div class="f">51.2<small>Hz</small></div></div>
+      <div class="card t3"><div class="t">T3</div><div class="f">59.5<small>Hz</small></div></div>
+    </div>
+    <div class="note">Klipper extra · hooks <code>extruder:activate_extruder</code> · <code>SET_INPUT_SHAPER</code> persists the global file, this module does not · <br>ringing tower + photo analyzer (stdlib only) · a 46 Hz head keeps 13.5% of its vibration under the stock shaper, 0.0% under its own</div>
+  </div>
+  <div class="foot">
+    <span><b>37 tests</b> · contract-tested against <code>u1-klipper</code> · GPL-3.0</span>
+    <span>example values shown · measure your own heads</span>
+  </div>
+</div></body></html>
