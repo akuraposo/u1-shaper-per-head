@@ -23,6 +23,8 @@ jobs:
           python3 tools/mass_sensitivity.py > /dev/null
       - name: Analyzer accuracy sweep
         run: python3 tools/analyzer_accuracy.py
+      - name: Local end-to-end run
+        run: python3 tools/e2e_local.py > /dev/null
       - name: Ringing tower generate + validate
         run: |
           python3 tools/ringing_tower.py --out /tmp/t.gcode

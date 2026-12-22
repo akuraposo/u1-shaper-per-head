@@ -40,6 +40,32 @@ class KlipperError(Exception):
     pass
 
 
+class Cmd:
+    """Minimal GCodeCommand stand-in for the module's command handlers."""
+
+    def __init__(self, **params):
+        self.p = params
+        self.messages = []
+
+    def get(self, name, default=None):
+        return str(self.p[name]) if name in self.p else default
+
+    def get_int(self, name, default=None, minval=None, maxval=None):
+        return int(self.p[name]) if name in self.p else default
+
+    def get_float(self, name, default=None, minval=None, maxval=None):
+        return float(self.p[name]) if name in self.p else default
+
+    def get_command_parameters(self):
+        return dict(self.p)
+
+    def respond_info(self, msg):
+        self.messages.append(msg)
+
+    def error(self, msg):
+        raise KlipperError(msg)
+
+
 class FakeFfiLib:
     def __init__(self):
         self.calls = []          # (axis, n, A, T) pushed to the steppers
@@ -312,14 +338,6 @@ class RealClassTests(unittest.TestCase):
         h = RealClassHarness(self.path)
         h.activate(1)                  # T1 has no entry -> stock
         # build a gcmd that satisfies the real module's getters
-        class Cmd:
-            def __init__(self, **p): self.p = p; self.messages = []
-            def get(self, k, d=None): return str(self.p[k]) if k in self.p else d
-            def get_int(self, k, d=None, minval=None, maxval=None): return int(self.p[k]) if k in self.p else d
-            def get_float(self, k, d=None, minval=None, maxval=None): return float(self.p[k]) if k in self.p else d
-            def get_command_parameters(self): return dict(self.p)
-            def respond_info(self, m): self.messages.append(m)
-            def error(self, m): raise KlipperError(m)
         h.gcode.commands['SET_HEAD_SHAPER'](Cmd(HEAD='1', SHAPER_TYPE='mzv', SHAPER_FREQ='58.4'))
         self.assertEqual(h.live(), {'x': ('mzv', 58.4), 'y': ('mzv', 58.4)})
         self.assertEqual(h.printer.saved_files, [])

@@ -41,7 +41,7 @@ measure without an accelerometer it ships a four-tower ringing test G-code for
 T0..T3 and a stdlib photo analyzer that turns a tower wall into Hz. Using
 Klipper's own shaper math, a head at 46 Hz keeps 13.5% of its vibration under
 the stock shaper and 0.0% under its own; the analyzer recovers synthetic
-frequencies within 0.34%. 67 offline tests include the real firmware InputShaper
+frequencies within 0.34%. 68 offline tests include the real firmware InputShaper
 class and contract tests against the u1-klipper source. Not yet run on a U1 - the sponsorship is for that.
 
 ### Reply to this topic (showcase comment)
@@ -71,9 +71,11 @@ Text for the reply:
 >   (PNG/PGM/PPM reader, autocorrelation, parabolic refinement, `--json`).
 > - `tools/residual_table.py` - what the stock shaper leaves on a detuned head,
 >   computed with the firmware's own `shaper_defs.py` and `_estimate_shaper`.
-> - `tests/` - 67 tests: 23 module tests on a fake printer, 7 tests that drive
+> - `tests/` - 68 tests: 23 module tests on a fake printer, 7 tests that drive
 >   the real `InputShaper` class from `firmware_refs/input_shaper.py` through a
 >   stub FFI, 5 contract tests against the u1-klipper source, 25 tool tests.
+> - `tools/e2e_local.py` - the whole workflow offline: tower -> synthetic photos
+>   -> analyzer -> SET_HEAD_SHAPER -> real InputShaper class through T0..T3.
 > - `tools/gcode_stats.py` - simulates the tower file: 1.071 g per head, 4.284 g
 >   total, 200 layers, 0 extrusions outside the tower footprint.
 > - `tools/mass_sensitivity.py` - the honest physics: a toolhead that is 25% of

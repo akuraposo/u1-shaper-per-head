@@ -151,7 +151,7 @@ blur moves the estimate by less than 0.1%.
 
 ## 7. Test suite
 
-`python3 -m unittest discover -s tests` -> **67 tests, OK**
+`python3 -m unittest discover -s tests` -> **68 tests, OK**
 
 | Class | Tests | What |
 |---|---|---|
@@ -164,3 +164,25 @@ blur moves the estimate by less than 0.1%.
 | `ResidualTests` | 3 | residual math |
 | `MassSensitivityTests` | 3 | mass -> frequency table |
 | `GcodeStatsTests` | 2 | filament/grams/layers/outside-footprint simulation |
+| `EndToEndTests` | 1 | `tools/e2e_local.py`: tower -> photos -> analyzer -> SET_HEAD_SHAPER -> real InputShaper class |
+
+## 8. Local end-to-end run
+
+`python3 tools/e2e_local.py` (no printer, no Klipper install):
+
+```
+tower: 0 problem(s), 4.284 g, 0 extrusions outside footprint
+photos -> analyzer (truth x {0: 54.0, 1: 58.0, 2: 51.0, 3: 59.5})
+                    (truth y {0: 47.5, 1: 51.0, 2: 45.0, 3: 52.0})
+measured: {0: (54.08, 47.62), 1: (58.12, 51.16), 2: (51.16, 45.26), 3: (59.43, 52.19)}
+stored per head: {0: (54.1, 47.6), 1: (58.1, 51.2), 2: (51.2, 45.3), 3: (59.4, 52.2)}
+change live x           live y
+T0     ('mzv', 54.1)    ('mzv', 47.6)
+T1     ('mzv', 58.1)    ('mzv', 51.2)
+T2     ('mzv', 51.2)    ('mzv', 45.3)
+T3     ('mzv', 59.4)    ('mzv', 52.2)
+T2     ('mzv', 51.2)    ('mzv', 45.3)
+T0     ('mzv', 54.1)    ('mzv', 47.6)
+writes to the global input_shaper.json: 0
+FFI impulse updates: 14
+```

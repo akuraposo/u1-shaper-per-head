@@ -9,7 +9,7 @@ automatically on every tool change.
 - **Module:** `u1_head_shaper.py` - a Klipper extra for `Snapmaker/u1-klipper`
 - **Measurement without an accelerometer:** `tools/ringing_tower.py` (4-tower test print) + `tools/ringing_analyzer.py` (photo -> Hz)
 - **Numbers:** `tools/residual_table.py` (what the stock shaper leaves on a detuned head), `tools/mass_sensitivity.py` (how much a mass change moves the resonance)
-- **Tests:** 67, stdlib only, no printer needed: `python3 -m unittest discover -s tests`
+- **Tests:** 68, stdlib only, no printer needed: `python3 -m unittest discover -s tests`
 
 ---
 
@@ -50,6 +50,7 @@ change. It needs a Klipper extra that updates the shaper objects directly.
 | `tools/ringing_analyzer.py` | Photo of a tower wall -> ringing frequency in Hz (stdlib PNG/PGM/PPM reader, autocorrelation, parabolic peak refinement, `--json`). |
 | `tools/make_synthetic_ringing.py`, `tools/analyzer_accuracy.py` | Synthetic ringing photos with a known frequency and the accuracy sweep. |
 | `tools/demo_trace.py` | What the module does across a T0..T3 print, on the test suite's fake printer. |
+| `tools/e2e_local.py` | The whole workflow locally: tower G-code -> validate -> simulate -> synthetic photo per axis -> analyzer -> `SET_HEAD_SHAPER` -> real `InputShaper` class through T0..T3..T0. |
 | `firmware_refs/` | Vendored `u1-klipper` files the contract tests check (`input_shaper.py`, `shaper_defs.py`, `extruder_excerpt.txt`). |
 
 ## Results (all reproducible offline)
@@ -98,11 +99,11 @@ measured numbers.
 of filament per head (4.284 g total), Z 0.2-40.0 mm in 200 layers,
 ~6.2 min of motion.
 
-**Tests** - `python3 -m unittest discover -s tests`: **67 tests, OK**. 23 module
+**Tests** - `python3 -m unittest discover -s tests`: **68 tests, OK**. 23 module
 tests on a fake printer, **7 tests that drive the real `InputShaper` class from
 `firmware_refs/input_shaper.py`** (stub FFI, fake stepper), 5 contract tests, 4
 Klipper API-signature tests, 28 tool tests (3 residual, 11 tower, 9 analyzer,
-3 mass, 2 gcode stats).
+3 mass, 2 gcode stats), and 1 end-to-end local run (`tools/e2e_local.py`).
 
 ## Install (needs SSH on the printer)
 
@@ -160,10 +161,12 @@ entry) instead of the shaper it saw at boot.
 
 1. `python3 tools/ringing_tower.py --out ringing_tower_4head.gcode`
 2. Print it on the U1 (four 12 mm towers, one per toolhead, 120 mm/s).
-3. Photograph each tower wall next to a ruler. Measure the wall width in the
-   photo, or pass the real width with `--roi-mm`.
-4. `python3 tools/ringing_analyzer.py wall_T0.jpg --speed 120 --mm-per-px 0.05 --roi x0,y0,x1,y1 --label T0`
-   (repeat for T1..T3; `--json` for scripts)
+3. Photograph each tower next to a ruler. A tower is a square: one wall face
+   runs along X (the head travels in X and rings in X), the perpendicular face
+   runs along Y. Measure one face per axis, with the wall width in the photo
+   (or pass the real width with `--roi-mm`).
+4. `python3 tools/ringing_analyzer.py wall_T0_x.jpg --speed 120 --mm-per-px 0.05 --roi x0,y0,x1,y1 --label T0X`
+   and the same for the Y face (`--label T0Y`); repeat for T1..T3 (`--json` for scripts)
 5. Store what it reports:
 
    ```
