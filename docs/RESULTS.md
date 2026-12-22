@@ -3,7 +3,8 @@
 Everything on this page is printed by a command in this repository.  No number
 here was measured on a U1 - the printer is the missing piece the sponsorship is
 for.  What is measured here is computed from the U1 firmware's own shaper
-definitions and from synthetic ringing photos with a known frequency.
+definitions, from synthetic ringing photos with a known frequency, and from the
+real firmware `InputShaper` class driven through a stub FFI.
 
 ## 1. Why a per-toolhead shaper matters (computed with Klipper's own math)
 
@@ -27,17 +28,30 @@ that frequency, in % of the unshaped vibration:
 | 62 Hz | **12.4%** | 0.0% | 11.4% | 2.7% |
 | 64 Hz | **12.4%** | 0.0% | 15.1% | 2.8% |
 
-Reading it:
+## 2. How much mass has to move to change the resonance
 
-- a head that resonates 8 Hz away from the stock X frequency (46 Hz) keeps
-  **13.5%** of its vibration;
-- a head at 54 Hz still shows **8.3%** on the Y axis, because Y is tuned to
-  47.5 Hz;
-- re-tuning the shaper to the head removes it (0.0%);
-- `ei` / `2hump_ei` at the stock frequency are a middle ground (more smoothing
-  cost) - useful if a head cannot be measured precisely.
+`python3 tools/mass_sensitivity.py` - physics (`f ~ sqrt(k/m)`), not a
+measurement.  If the toolhead is `s` of the moving mass (carriage + one head),
+the empty-carriage swap move resonates `1/sqrt(1-s)` higher:
 
-## 2. What the module does across a print
+| Toolhead share of moving mass | Swap X freq | Swap Y freq | Shift | Stock residual X | Stock residual Y | Worse |
+|---|---|---|---|---|---|---|
+| 5% | 55.4 Hz | 48.7 Hz | +2.6% | 1.9% | 1.9% | **1.9%** |
+| 10% | 56.9 Hz | 50.1 Hz | +5.4% | 3.8% | 3.8% | **3.8%** |
+| 15% | 58.6 Hz | 51.5 Hz | +8.5% | 5.7% | 5.7% | **5.7%** |
+| 20% | 60.4 Hz | 53.1 Hz | +11.8% | 7.4% | 7.4% | **7.4%** |
+| 25% | 62.4 Hz | 54.9 Hz | +15.5% | 9.1% | 9.1% | **9.1%** |
+| 30% | 64.5 Hz | 56.8 Hz | +19.5% | 10.5% | 10.5% | **10.5%** |
+| 35% | 67.0 Hz | 58.9 Hz | +24.0% | 11.6% | 11.6% | **11.6%** |
+
+Reading it honestly: toolhead-to-toolhead differences are small (a 5 g
+difference on a ~300 g head is ~1.5% of moving mass -> ~0.4% of frequency), so
+the per-head store is for unit variation and wear.  The larger effect is the
+swap phase (carriage without a toolhead), and whether it matters depends on the
+toolhead share - which the ship plan measures on the real printer (weigh the
+carriage and one toolhead).
+
+## 3. What the module does across a print
 
 `python3 tools/demo_trace.py` (fake printer from the test suite, example JSON):
 
@@ -55,57 +69,75 @@ T1         T1             ('mzv', 57.8)  ('mzv', 50.6)
 T0         T0             ('mzv', 54.0)  ('mzv', 47.5)
 
 _save_input_shaper_params() calls: 0
-_update_input_shaping() calls    : 8
+_update_input_shaping() calls    : 7
 applied head at the end          : 0
 ```
 
 The values in `examples/shaper_per_head.example.json` are placeholders.
+Re-selecting the head that is already applied is a no-op (no extra update).
 
-## 3. Ringing tower G-code
+## 4. The same thing through the real firmware class
+
+`python3 -m unittest tests.test_real_class -v` (7 tests)
+
+`tests/test_real_class.py` imports `firmware_refs/input_shaper.py` as
+`u1klipper.input_shaper`, stubs `chelper` (FFI) and the stepper, and drives the
+real `InputShaper`:
+
+- `connect()` loads the stock shaper (54.0 / 47.5 Hz) from the config;
+- a tool change pushes the active head's impulse response to the FFI - the test
+  compares the recorded `(axis, n, A, T)` with `shaper_defs` for that head;
+- `input_shaper._config` and `update_snapmaker_config_file()` are never
+  touched by a tool change (0 calls);
+- with the FFI rejecting a shaper (what `set_shaper_kinematics()` does on a bad
+  parameter), the firmware raises and the module reverts to the stock shaper.
+
+## 5. Ringing tower G-code
 
 `python3 tools/ringing_tower.py --out examples/ringing_tower_4head.gcode`
 
 ```
-wrote examples/ringing_tower_4head.gcode (4041 lines, 123744 bytes)
+wrote examples/ringing_tower_4head.gcode (4042 lines, 123798 bytes)
 OK: fits the U1 envelope (0..270 mm, T0..T3, <=300 C nozzle, <=100 C bed)
 ```
 
-Four 12 x 12 mm single-wall towers, one per toolhead, 40 mm tall, printed at
-120 mm/s.  The validator checks bed bounds, Z bounds, T0..T3 only, nozzle
-<= 300 C, bed <= 100 C, no extrusion before `M109`, and heaters off at the end.
+Four 12 x 12 mm single-wall towers, one per toolhead, 40 mm tall, 120 mm/s,
+`SET_VELOCITY_LIMIT ACCEL=8000 ACCEL_TO_DECEL=8000`, Z lifted to 50 mm before
+each travel between towers.  The validator checks bed/Z bounds, T0..T3 only,
+nozzle <= 300 C, bed <= 100 C, no extrusion before `M109`, the accel command,
+heaters off at the end, and a segment-vs-tower collision test (a travel at a Z
+below a tower that is already printed cannot cross its footprint).
 
-## 4. Photo analyzer accuracy (synthetic ringing photos)
+## 6. Photo analyzer accuracy (synthetic ringing photos)
 
 `python3 tools/analyzer_accuracy.py` - ripple of known frequency drawn at
 0.05 mm/px, 120 mm/s, gaussian noise sigma = 6 (0-255), lighting gradient:
 
 | true Hz | recovered Hz | error | ripple px | confidence |
 |---|---|---|---|---|
-| 44 | 44.27 | +0.61% | 54.21 | 0.88 |
-| 47.5 | 47.82 | +0.67% | 50.19 | 0.88 |
-| 51 | 51.36 | +0.71% | 46.73 | 0.89 |
-| 54 | 54.33 | +0.61% | 44.18 | 0.90 |
-| 58 | 58.31 | +0.53% | 41.16 | 0.91 |
-| 61 | 61.26 | +0.43% | 39.17 | 0.91 |
-| 64 | 64.24 | +0.37% | 37.36 | 0.91 |
+| 44 | 44.15 | +0.34% | 54.35 | 0.88 |
+| 47.5 | 47.64 | +0.29% | 50.38 | 0.89 |
+| 51 | 51.15 | +0.29% | 46.92 | 0.89 |
+| 54 | 54.09 | +0.17% | 44.37 | 0.90 |
+| 58 | 58.12 | +0.21% | 41.29 | 0.90 |
+| 61 | 61.06 | +0.10% | 39.30 | 0.91 |
+| 64 | 64.04 | +0.06% | 37.48 | 0.91 |
 
-worst absolute error **0.71%** across 44-64 Hz.  The bias is positive because
-the parabolic peak refinement on a noise-free autocorrelation has a small
-constant offset; it is well below the ~1% that matters for a shaper choice.
-The scale (`--mm-per-px`) is the dominant error source on a real photo: a 2%
-scale error is a 2% frequency error, so put a ruler in the frame.
+worst absolute error **0.34%** across 44-64 Hz.  The first version (moving
+average detrend with window n/8) had a +0.6% bias because the window was about
+one ripple period wide; the current linear-detrend + n/6 moving average brings
+it to 0.34%.  A photo with no clear ripple is flagged `unreliable` (exit code 2)
+instead of returning a number that looks like a measurement.  The scale
+(`--mm-per-px`) is the dominant error source on a real photo: a 2% scale error
+is a 2% frequency error, so put a ruler in the frame.
 
-## 5. Test suite
+## 7. Test suite
 
-`python3 -m unittest discover -s tests` -> **37 tests, OK**
+`python3 -m unittest discover -s tests` -> **57 tests, OK**
 
-- 17 tests of the Klipper module against a fake printer that mirrors the API
-  the firmware exposes (apply on tool change, fallback, persistence never
-  called, revert on failure, boot with a head already active, commands, bad
-  files, dry run).
-- 5 contract tests against the vendored `u1-klipper` source (the global single
-  shaper, the persisting `SET_INPUT_SHAPER`, the attributes the module sets,
-  the `extruder:activate_extruder` event, and an AST check that the module
-  never calls `_save_input_shaper_params`).
-- 15 tests of the tools (residual math, tower generator + validator, analyzer
-  round trip on synthetic photos).
+| File | Tests | What |
+|---|---|---|
+| `test_head_shaper.py::HeadShaperTests` | 20 | module vs a fake printer that mirrors the firmware API |
+| `test_head_shaper.py::FirmwareContractTests` | 5 | vendored `u1-klipper` source: single global shaper, persisting `SET_INPUT_SHAPER`, the attributes we set, the `extruder:activate_extruder` event, AST check that `_save_input_shaper_params` is never called |
+| `test_real_class.py::RealClassTests` | 7 | the real `InputShaper` class with a stub FFI and fake stepper |
+| `test_tools.py` | 25 | 3 residual math, 11 tower generator/validator, 8 analyzer (incl. reliability), 3 mass sensitivity |

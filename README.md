@@ -8,8 +8,8 @@ automatically on every tool change.
 
 - **Module:** `u1_head_shaper.py` - a Klipper extra for `Snapmaker/u1-klipper`
 - **Measurement without an accelerometer:** `tools/ringing_tower.py` (4-tower test print) + `tools/ringing_analyzer.py` (photo -> Hz)
-- **Numbers:** `tools/residual_table.py` (what the stock shaper leaves on a detuned head)
-- **Tests:** 37, stdlib only, no printer needed: `python3 -m unittest discover -s tests`
+- **Numbers:** `tools/residual_table.py` (what the stock shaper leaves on a detuned head), `tools/mass_sensitivity.py` (how much a mass change moves the resonance)
+- **Tests:** 57, stdlib only, no printer needed: `python3 -m unittest discover -s tests`
 
 ---
 
@@ -45,7 +45,8 @@ change. It needs a Klipper extra that updates the shaper objects directly.
 |---|---|
 | `u1_head_shaper.py` | Klipper extra. Hooks `extruder:activate_extruder` (`extruder.py:1317`, `:1817`), reads the active head from `extruder_index` (`extruder.py:449`), applies that head's shaper from `shaper_per_head.json`, restores the stock shaper for heads without an entry. Never calls `_save_input_shaper_params()`. |
 | `tools/residual_table.py` | Residual vibration of the stock shaper vs a tuned one, computed with Klipper's `shaper_defs.py` and `_estimate_shaper` formula. |
-| `tools/ringing_tower.py` | Generates a 4-tower ringing test G-code (one tower per toolhead) and validates it against the U1 envelope (270 mm bed, T0..T3, 300 C / 100 C, no cold extrusion, heaters off). |
+| `tools/mass_sensitivity.py` | First-principles table: if a toolhead is s of the moving mass, the empty-carriage swap move resonates `1/sqrt(1-s)` higher - and what the stock shaper leaves of it. |
+| `tools/ringing_tower.py` | Generates a 4-tower ringing test G-code (one tower per toolhead, safe-Z travel between towers, `SET_VELOCITY_LIMIT ACCEL=...`) and validates it against the U1 envelope (270 mm bed, T0..T3, 300 C / 100 C, no cold extrusion, heaters off, no travel at a Z below a printed tower). |
 | `tools/ringing_analyzer.py` | Photo of a tower wall -> ringing frequency in Hz (stdlib PNG/PGM/PPM reader, autocorrelation, parabolic peak refinement, `--json`). |
 | `tools/make_synthetic_ringing.py`, `tools/analyzer_accuracy.py` | Synthetic ringing photos with a known frequency and the accuracy sweep. |
 | `tools/demo_trace.py` | What the module does across a T0..T3 print, on the test suite's fake printer. |
@@ -80,38 +81,76 @@ _save_input_shaper_params() calls: 0
 ```
 
 **Analyzer accuracy** - `python3 tools/analyzer_accuracy.py`: worst error
-**0.71%** across 44-64 Hz on synthetic ringing photos (sigma 6 noise, lighting
+**0.34%** across 44-64 Hz on synthetic ringing photos (sigma 6 noise, lighting
 gradient). Full tables: [`docs/RESULTS.md`](docs/RESULTS.md).
 
-**Tests** - `python3 -m unittest discover -s tests`: 37 tests, OK. 17 module
-tests against a fake printer that mirrors the firmware API, 5 contract tests
-against the vendored `u1-klipper` source, 15 tool tests.
+**The honest physics** - `python3 tools/mass_sensitivity.py`: a toolhead that is
+25% of the moving mass makes the empty-carriage swap move resonate 15.5% higher
+(62.4 Hz instead of 54.0 Hz), where the stock shaper leaves 9.1% residual.
+Toolhead-to-toolhead differences are small by comparison (a 5 g difference on a
+~300 g head is ~0.4% of frequency). So the per-head store is for unit variation
+and wear, and the larger, measurable effect is the swap phase - the ship plan
+weighs the carriage and a toolhead on the real printer to turn this into two
+measured numbers.
+
+**Tests** - `python3 -m unittest discover -s tests`: **57 tests, OK**. 20 module
+tests on a fake printer, **7 tests that drive the real `InputShaper` class from
+`firmware_refs/input_shaper.py`** (stub FFI, fake stepper: the impulse responses
+that reach the FFI are checked for each head, and the global config file is
+proven untouched), 5 contract tests, 25 tool tests (3 residual, 11 tower,
+8 analyzer, 3 mass).
 
 ## Install (needs SSH on the printer)
 
 The U1 exposes Klipper over SSH only with a community/extension firmware (for
-example paxx12's *Snapmaker U1 Extended Firmware*). Read Snapmaker's
+example paxx12's *Snapmaker U1 Extended Firmware*, 1.3k stars). Read Snapmaker's
 [third-party firmware notice](https://forum.snapmaker.com/t/third-party-firmware-risk-and-important-notice/40526):
 third-party firmware can void the warranty.
 
-1. Copy `u1_head_shaper.py` into `klippy/extras/` on the printer.
-2. Add to `printer.cfg` (see `printer_cfg_snippet.cfg`):
+On that firmware the Klipper tree is `/home/lava/klipper`, `printer_data` is
+`/home/lava/printer_data` (always persists), and **system changes reset on
+reboot unless you `touch /oem/.debug`; a firmware upgrade deletes persisted
+changes and that flag** (its `docs/data_persistence.md`). Consequence: a file
+dropped into `klippy/extras/` needs `/oem/.debug` to survive a reboot and has
+to be re-copied after a firmware upgrade.
+
+1. Copy the module next to the other extras:
+   `scp u1_head_shaper.py <user>@<printer-ip>:/home/lava/klipper/klippy/extras/`
+   (plus `touch /oem/.debug` on the printer so it survives a reboot).
+2. Add to `/home/lava/printer_data/config/printer.cfg` (see `printer_cfg_snippet.cfg`):
 
    ```ini
    [u1_head_shaper]
-   json_path: ~/printer_data/config/shaper_per_head.json
+   json_path: /home/lava/printer_data/config/shaper_per_head.json
    fallback: global
    ```
 3. Restart Klipper. With no JSON file the module does nothing: the stock
    shaper stays in charge.
 4. Measure, then store per-head values (below).
 
+If your tree is elsewhere, change `json_path`; the module expands `~` and has
+no other path assumption.
+
 ## Measure your four toolheads
 
 **With an accelerometer** (ADXL345/MPU9250 wired to the printer): run
 `SHAPER_CALIBRATE` once per toolhead (load T0, calibrate, note `shaper_type_x`,
 `shaper_freq_x`, `shaper_type_y`, `shaper_freq_y`; repeat for T1..T3) and store
-the four results with `SET_HEAD_SHAPER`.
+the four results with `SET_HEAD_SHAPER`.  Caveat from the firmware source:
+`SHAPER_CALIBRATE` applies its result through `SET_INPUT_SHAPER`
+(`shaper_calibrate.py::apply_params`), which calls
+`_save_input_shaper_params()` (`input_shaper.py:223`) - so each calibration run
+overwrites the global `input_shaper.json` with that head's numbers.  Restore
+your stock `input_shaper.json` afterwards, or pin it in the JSON file with an
+optional block:
+
+```json
+"stock": {"x": {"type": "mzv", "freq": 54.0, "damping_ratio": 0.1},
+          "y": {"type": "mzv", "freq": 47.5, "damping_ratio": 0.1}}
+```
+
+When `stock` is present the module falls back to it (for heads without an
+entry) instead of the shaper it saw at boot.
 
 **Without an accelerometer** (the common case):
 
@@ -158,13 +197,20 @@ within 1-2% of the stock shaper - keep it".
 Validated here, offline:
 
 - module behaviour against a fake printer that mirrors the firmware API (apply,
-  fallback, revert on failure, boot with a head already active, commands,
-  malformed files, dry run, persistence never called);
+  fallback, revert on failure, boot with a head already active, same-head
+  reactivation not re-applied, commands, malformed files, dry run, persistence
+  never called);
+- **the module against the real `InputShaper` class from `u1-klipper`**
+  (`tests/test_real_class.py`): `connect()` loads the stock shaper, a tool
+  change pushes that head's impulse response to the FFI, the global
+  `input_shaper.json` dict and `update_snapmaker_config_file()` are never
+  touched, and a failing FFI call reverts to stock;
 - the assumptions against the vendored `u1-klipper` source (contract tests);
 - the residual-vibration numbers with Klipper's own `shaper_defs.py` and
   `_estimate_shaper`;
 - the tower G-code against the U1 envelope;
-- the analyzer on synthetic photos with a known frequency (worst error 0.71%).
+- the analyzer on synthetic photos with a known frequency (worst error 0.34%,
+  and a noise-only photo is flagged unreliable with exit code 2).
 
 **Not validated on a real U1** - we do not own one. That is the sponsorship
 ask: measure the four heads on real hardware, publish the first per-toolhead

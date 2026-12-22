@@ -283,6 +283,14 @@ class HeadShaperTests(unittest.TestCase):
         self.assertEqual(ish.live(), {'x': ('mzv', 60.0), 'y': ('mzv', 52.0)})
         self.assertEqual(mod.applied, 2)
 
+    def test_reactivating_the_same_head_does_not_update_again(self):
+        h = Harness(self.path)
+        h.activate(2)
+        calls = h.ish.update_calls
+        h.activate(2)
+        self.assertEqual(h.ish.update_calls, calls)
+        self.assertEqual(h.ish.live(), {'x': ('mzv', 60.0), 'y': ('mzv', 52.0)})
+
     def test_head_index_from_extruder_name_when_index_missing(self):
         h = Harness(self.path)
         h.toolhead._extruder = FakeExtruderByName(3)
@@ -345,6 +353,36 @@ class HeadShaperTests(unittest.TestCase):
         h.activate(2)
         self.assertEqual(h.module.heads, {})
         self.assertEqual(h.ish.live(), {'x': ('mzv', 54.0), 'y': ('mzv', 47.5)})
+
+    def test_stock_block_in_json_is_the_fallback(self):
+        # what a user pins after SHAPER_CALIBRATE overwrote input_shaper.json
+        write_heads(self.path, HEADS)
+        with open(self.path, encoding='utf-8') as fh:
+            data = json.load(fh)
+        data['stock'] = {'x': {'type': 'zvd', 'freq': 55.0, 'damping_ratio': 0.1},
+                         'y': {'type': 'zvd', 'freq': 48.0, 'damping_ratio': 0.1}}
+        with open(self.path, 'w', encoding='utf-8') as fh:
+            json.dump(data, fh)
+        h = Harness(self.path)
+        h.activate(2)
+        self.assertEqual(h.ish.live(), {'x': ('mzv', 60.0), 'y': ('mzv', 52.0)})
+        h.activate(1)  # no entry -> the pinned stock, not the boot snapshot
+        self.assertEqual(h.ish.live(), {'x': ('zvd', 55.0), 'y': ('zvd', 48.0)})
+
+    def test_stock_block_survives_a_set_head_shaper_save(self):
+        write_heads(self.path, HEADS)
+        with open(self.path, encoding='utf-8') as fh:
+            data = json.load(fh)
+        data['stock'] = {'x': {'type': 'mzv', 'freq': 54.0, 'damping_ratio': 0.1},
+                         'y': {'type': 'mzv', 'freq': 47.5, 'damping_ratio': 0.1}}
+        with open(self.path, 'w', encoding='utf-8') as fh:
+            json.dump(data, fh)
+        h = Harness(self.path)
+        h.run('SET_HEAD_SHAPER', HEAD=0, SHAPER_FREQ=53.0)
+        with open(self.path, encoding='utf-8') as fh:
+            saved = json.load(fh)
+        self.assertEqual(saved['stock']['x']['freq'], 54.0)
+        self.assertEqual(saved['heads']['0']['x']['freq'], 53.0)
 
     def test_malformed_head_is_skipped_others_kept(self):
         write_heads(self.path, {

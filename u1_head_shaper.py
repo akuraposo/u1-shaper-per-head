@@ -27,7 +27,7 @@
 #
 # Config (printer.cfg):
 #   [u1_head_shaper]
-#   json_path: ~/printer_data/config/shaper_per_head.json
+#   json_path: /home/lava/printer_data/config/shaper_per_head.json
 #   fallback: global        # global (stock shaper for heads without an entry) | none
 #   dry_run: False          # True: log what would be applied, change nothing
 #
@@ -45,6 +45,9 @@ import tempfile
 AXES = ('x', 'y')
 SHAPER_TYPES = ('zv', 'mzv', 'zvd', 'ei', '2hump_ei', '3hump_ei')
 FREQ_MAX = 400.0
+# U1 extended firmware path (docs/data_persistence.md in the paxx12 repo);
+# override with `json_path` in [u1_head_shaper] when the tree is elsewhere.
+DEFAULT_JSON_PATH = '/home/lava/printer_data/config/shaper_per_head.json'
 
 
 def validate_axis_entry(axis, entry):
@@ -63,8 +66,15 @@ def validate_axis_entry(axis, entry):
     return {'type': shaper_type, 'freq': freq, 'damping_ratio': damping}
 
 
-def load_heads(path):
-    """Read a shaper_per_head.json file -> {head_index: {'x': .., 'y': ..}}.
+def load_file(path):
+    """Read shaper_per_head.json -> ({head_index: {'x': .., 'y': ..}}, stock or None).
+
+    `stock` is an optional {"x": {...}, "y": {...}} block: the shaper the module
+    falls back to for heads without an entry.  Without it the module uses the
+    live shaper it sees at klippy:ready (the printer's stock calibration).
+    Pin it when SHAPER_CALIBRATE has overwritten input_shaper.json, because the
+    firmware's SHAPER_CALIBRATE calls SET_INPUT_SHAPER and that persists the
+    measured head into the global file (input_shaper.py:223).
 
     Malformed heads are logged and skipped, never fatal.
     """
@@ -77,6 +87,8 @@ def load_heads(path):
         raise ValueError('"heads" must be an object')
     heads = {}
     for key, value in src.items():
+        if key == 'stock':
+            continue
         try:
             idx = int(key)
             if idx < 0:
@@ -90,20 +102,33 @@ def load_heads(path):
             heads[idx] = {axis: validate_axis_entry(axis, value[axis]) for axis in AXES}
         except (KeyError, ValueError) as exc:
             logging.warning('u1_head_shaper: ignoring head %s: %s', key, exc)
-    return heads
+    stock = None
+    if isinstance(raw.get('stock'), dict):
+        try:
+            stock = {axis: validate_axis_entry(axis, raw['stock'][axis]) for axis in AXES}
+        except (KeyError, ValueError) as exc:
+            logging.warning('u1_head_shaper: ignoring stock block: %s', exc)
+    return heads, stock
+
+
+def load_heads(path):
+    """Backwards-compatible helper: just the heads dict."""
+    return load_file(path)[0]
 
 
 class HeadShaper:
     def __init__(self, config):
         self.printer = config.get_printer()
         self.gcode = self.printer.lookup_object('gcode')
-        default_path = '~/printer_data/config/shaper_per_head.json'
+        # paxx12 extended firmware: printer_data is /home/lava/printer_data
+        default_path = DEFAULT_JSON_PATH
         self.json_path = os.path.expanduser(config.get('json_path', default_path))
         self.fallback = str(config.get('fallback', 'global')).lower()
         if self.fallback not in ('global', 'none'):
             raise config.error('fallback must be "global" or "none"')
         self.dry_run = config.getboolean('dry_run', False)
         self.heads = {}
+        self.stock_override = None  # optional "stock" block from the JSON
         self.global_params = None   # snapshot of the stock shaper, per axis
         self.active = None          # active head index (int) or None
         self.applied = None         # head index whose shaper is applied, None = stock
@@ -123,12 +148,12 @@ class HeadShaper:
 
     def _load_heads(self):
         try:
-            self.heads = load_heads(self.json_path)
+            self.heads, self.stock_override = load_file(self.json_path)
         except FileNotFoundError:
-            self.heads = {}
+            self.heads, self.stock_override = {}, None
             logging.info('u1_head_shaper: %s not found, no per-head shaper yet', self.json_path)
         except Exception as exc:
-            self.heads = {}
+            self.heads, self.stock_override = {}, None
             logging.warning('u1_head_shaper: cannot read %s: %s', self.json_path, exc)
 
     def _snapshot_global(self):
@@ -219,13 +244,15 @@ class HeadShaper:
     # ---- events ----------------------------------------------------------
     def _on_ready(self):
         # InputShaper.connect() runs on klippy:connect, before klippy:ready.
-        self.global_params = self._snapshot_global()
+        self.global_params = self.stock_override or self._snapshot_global()
         self.active = self._current_head()
         if self.global_params is None:
             logging.warning('u1_head_shaper: [input_shaper] not found, module idle')
             return
-        logging.info('u1_head_shaper: stock shaper %s, %d head(s) stored in %s',
-                     self.global_params, len(self.heads), self.json_path)
+        logging.info('u1_head_shaper: stock shaper %s (%s), %d head(s) stored in %s',
+                     self.global_params,
+                     'from json stock block' if self.stock_override else 'stock calibration at ready',
+                     len(self.heads), self.json_path)
         # The firmware activates a toolhead before klippy:ready; honour it now.
         self._on_activate()
 
@@ -234,14 +261,34 @@ class HeadShaper:
         self.active = head
         entry = self.heads.get(head) if head is not None else None
         if entry is not None:
+            if self.applied == head and self._live_matches(entry):
+                return  # same head again, shaper already in place: no extra update
             if self._apply_target(entry, 'activate T%s' % head):
                 self.applied = head
+            else:
+                self.applied = None
             return
         if self.fallback == 'global' and self.global_params is not None:
             if self.applied is not None or self._live_differs_from_global():
                 self._restore_global('activate T%s: no entry, stock shaper' % head)
             return
         logging.info('u1_head_shaper: head %s has no entry (fallback=%s)', head, self.fallback)
+
+    def _live_matches(self, entry):
+        live = self._live_params()
+        if live is None:
+            return False
+        for axis in AXES:
+            want = entry.get(axis)
+            have = live.get(axis, {})
+            if not want:
+                continue
+            if (have.get('type'), round(float(have.get('freq', 0.0)), 2),
+                    round(float(have.get('damping_ratio', 0.0)), 4)) != (
+                    want['type'], round(float(want['freq']), 2),
+                    round(float(want.get('damping_ratio', 0.1)), 4)):
+                return False
+        return True
 
     def _live_differs_from_global(self):
         live = self._live_params()
@@ -260,6 +307,8 @@ class HeadShaper:
             'note': 'One input shaper per Snapmaker U1 toolhead. Written by u1_head_shaper.py',
             'heads': {str(k): {'x': v['x'], 'y': v['y']} for k, v in sorted(self.heads.items())},
         }
+        if self.stock_override:
+            data['stock'] = self.stock_override
         directory = os.path.dirname(os.path.abspath(self.json_path)) or '.'
         os.makedirs(directory, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=directory, prefix='.shaper_per_head.', suffix='.json')
@@ -312,6 +361,8 @@ class HeadShaper:
             if self._apply_target(entry, 'SET_HEAD_SHAPER T%d' % head):
                 self.applied = head
                 gcmd.respond_info('u1_head_shaper: applied to live T%d' % head)
+            else:
+                self.applied = None
 
     cmd_RELOAD_HEAD_SHAPER_help = 'Re-read the per-head shaper JSON file'
     def cmd_RELOAD_HEAD_SHAPER(self, gcmd):

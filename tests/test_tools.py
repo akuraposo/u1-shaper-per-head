@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 sys.path.insert(0, os.path.join(ROOT, 'firmware_refs'))
 
 import make_synthetic_ringing  # noqa: E402
+import mass_sensitivity  # noqa: E402
 import residual_table  # noqa: E402
 import ringing_analyzer  # noqa: E402
 import ringing_tower  # noqa: E402
@@ -78,6 +79,35 @@ class RingingTowerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ringing_tower.generate(height=300)
 
+    def test_emits_the_acceleration_it_claims(self):
+        text = ringing_tower.generate(accel=8000)
+        self.assertIn('SET_VELOCITY_LIMIT ACCEL=8000 ACCEL_TO_DECEL=8000', text)
+
+    def test_validator_requires_the_acceleration_command(self):
+        text = ringing_tower.generate().replace('SET_VELOCITY_LIMIT ACCEL=8000 ACCEL_TO_DECEL=8000\n', '')
+        self.assertTrue(any('SET_VELOCITY_LIMIT' in p for p in ringing_tower.validate(text)))
+
+    def test_lifts_z_before_travelling_to_the_next_tower(self):
+        text = ringing_tower.generate()
+        lines = text.splitlines()
+        idx = next(i for i, l in enumerate(lines) if l.startswith('; tower T1'))
+        block = lines[idx:idx + 8]
+        self.assertTrue(any(l.startswith('G0 Z50.000') for l in block), block)
+        # the XY travel to T1 comes after the lift, not before it
+        zi = next(i for i, l in enumerate(block) if l.startswith('G0 Z50.000'))
+        xi = next(i for i, l in enumerate(block) if l.startswith('G0 X80.000'))
+        self.assertLess(zi, xi)
+
+    def test_validator_catches_a_low_travel_across_a_printed_tower(self):
+        # remove the safe-Z lift before tower T1: travel at Z0.2 crosses nothing
+        # of T0 (T0 is at Y40..52, T1 at X80), so build a real collision: send
+        # the head from T1's footprint straight back across T0 at Z0.2.
+        text = ringing_tower.generate()
+        collision = ('\nG0 Z0.200 F600\nG0 X36.000 Y46.000 F6000\n')
+        text = text.replace('; tower T3', collision + '; tower T3', 1)
+        problems = ringing_tower.validate(text)
+        self.assertTrue(any('crosses tower T0' in p for p in problems), problems)
+
 
 class AnalyzerTests(unittest.TestCase):
     def _roundtrip(self, freq, speed=120.0, mm_per_px=0.05, noise=6.0):
@@ -117,10 +147,44 @@ class AnalyzerTests(unittest.TestCase):
         res = ringing_analyzer.analyze_roi(gray, [40, 60, 440, 180], 120.0, roi_mm=20.0)
         self.assertAlmostEqual(res['freq_hz'], 58.0, delta=1.5, msg=res)
 
+    def test_noise_only_photo_is_flagged_unreliable(self):
+        import random
+        rng = random.Random(3)
+        rows = [[max(0, min(255, int(150 + rng.gauss(0, 4)))) for _ in range(480)] for _ in range(240)]
+        res = ringing_analyzer.analyze_roi(rows, [40, 60, 440, 180], 120.0, mm_per_px=0.05)
+        self.assertFalse(res['reliable'], res)
+
+    def test_good_photo_is_reliable(self):
+        res = self._roundtrip(54.0)
+        self.assertTrue(res['reliable'], res)
+
+    def test_rejects_non_positive_scale(self):
+        rows = make_synthetic_ringing.make(54.0)
+        with self.assertRaises(ValueError):
+            ringing_analyzer.analyze_roi(rows, [40, 60, 440, 180], 120.0, mm_per_px=-0.05)
+
     def test_recommendation_shape(self):
         rec = ringing_analyzer.recommend(57.84)
         self.assertEqual(rec['type'], 'mzv')
         self.assertEqual(rec['freq'], 57.8)
+
+
+class MassSensitivityTests(unittest.TestCase):
+    def test_frequency_after_removing_mass(self):
+        self.assertAlmostEqual(mass_sensitivity.freq_after_removing(54.0, 0.25), 62.354, delta=0.01)
+        self.assertAlmostEqual(mass_sensitivity.freq_after_removing(54.0, 0.0), 54.0, delta=1e-9)
+
+    def test_share_out_of_range(self):
+        with self.assertRaises(ValueError):
+            mass_sensitivity.freq_after_removing(54.0, 1.0)
+
+    def test_table_is_monotonic_and_bounded(self):
+        rows = mass_sensitivity.build()
+        self.assertEqual(len(rows), 7)
+        shifts = [r['shift_pct_x'] for r in rows]
+        self.assertEqual(shifts, sorted(shifts))
+        self.assertTrue(all(0.0 <= r['stock_residual_pct_worse'] < 25.0 for r in rows))
+        self.assertGreater(rows[3]['stock_residual_pct_worse'], rows[0]['stock_residual_pct_worse'])
 
 
 if __name__ == '__main__':

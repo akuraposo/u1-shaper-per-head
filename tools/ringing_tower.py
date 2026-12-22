@@ -63,14 +63,16 @@ def generate(speed=120.0, accel=8000.0, height=40.0, nozzle_c=210.0, bed_c=60.0,
     add('G90')
     add('M83')
     add('M190 S%g' % bed_c)
+    add('SET_VELOCITY_LIMIT ACCEL=%g ACCEL_TO_DECEL=%g' % (accel, accel))
+    safe_z = layers * layer + 10.0
     for t in range(HEAD_COUNT):
         x, y = X0[t], Y0
         add('; tower T%d at X%g Y%g' % (t, x, y))
         add('T%d' % t)
         add('M109 S%g T%d' % (nozzle_c, t))
-        add('G0 Z%.3f F%g' % (layer, f_first))
+        add('G0 Z%.3f F%g' % (safe_z, f_first))
         add('G0 X%.3f Y%.3f F%g' % (x, y, f_travel))
-        add('G1 Z%.3f F%g' % (layer, f_first))
+        add('G0 Z%.3f F%g' % (layer, f_first))
         for layer_i in range(layers):
             if layer_i:
                 add('G1 Z%.3f F%g' % ((layer_i + 1) * layer, f_first))
@@ -92,14 +94,45 @@ _MOVE = re.compile(r'^\s*G[01]\s(.*)$')
 _WORD = re.compile(r'([XYZEF])(-?\d+(?:\.\d+)?)')
 
 
+def _seg_hits_rect(x0, y0, x1, y1, rx0, ry0, rx1, ry1):
+    """Liang-Barsky: does the segment (x0,y0)-(x1,y1) touch the rectangle?"""
+    dx, dy = x1 - x0, y1 - y0
+    p = [-dx, dx, -dy, dy]
+    q = [x0 - rx0, rx1 - x0, y0 - ry0, ry1 - y0]
+    u0, u1 = 0.0, 1.0
+    for pi, qi in zip(p, q):
+        if pi == 0:
+            if qi < 0:
+                return False
+            continue
+        t = qi / pi
+        if pi < 0:
+            if t > u1:
+                return False
+            u0 = max(u0, t)
+        else:
+            if t < u0:
+                return False
+            u1 = min(u1, t)
+    return u0 <= u1
+
+
 def validate(text):
-    """Return a list of problems; empty list = the file fits the U1 envelope."""
+    """Return a list of problems; empty list = the file fits the U1 envelope.
+
+    Besides the envelope (bed 0..270, T0..T3, 300/100 C, no cold extrusion,
+    heaters off) this checks the failure the first version of the generator
+    had: a travel move at a Z lower than a tower that is already printed,
+    crossing that tower's footprint (nozzle into the print).
+    """
     problems = []
-    temps = {}
     heated = set()
     active = 0
-    max_z = 0.0
     towers = 0
+    has_accel = False
+    cur = {'x': None, 'y': None, 'z': None}
+    printed_top = [0.0] * HEAD_COUNT
+    footprints = [(X0[i], Y0, X0[i] + TOWER, Y0 + TOWER) for i in range(HEAD_COUNT)]
     for lineno, raw in enumerate(text.splitlines(), 1):
         line = raw.split(';')[0].strip()
         if raw.startswith('; tower T'):
@@ -127,6 +160,9 @@ def validate(text):
             if t >= HEAD_COUNT:
                 problems.append('line %d: tool T%d does not exist on the U1' % (lineno, t))
             active = t
+        elif cmd == 'SET_VELOCITY_LIMIT':
+            if re.search(r'ACCEL=', rest):
+                has_accel = True
         elif _MOVE.match(line):
             words = dict((k, float(v)) for k, v in _WORD.findall(rest))
             x = words.get('X')
@@ -139,9 +175,27 @@ def validate(text):
             if z is not None:
                 if not (0.0 <= z <= Z_MAX):
                     problems.append('line %d: Z%g outside 0..%g' % (lineno, z, Z_MAX))
-                max_z = max(max_z, z)
-            if words.get('E', 0.0) > 0 and active not in heated:
+            extruding = words.get('E', 0.0) > 0
+            if extruding and active not in heated:
                 problems.append('line %d: extrusion on T%d before M109' % (lineno, active))
+            new_x = x if x is not None else cur['x']
+            new_y = y if y is not None else cur['y']
+            new_z = z if z is not None else cur['z']
+            xy_move = (new_x != cur['x'] or new_y != cur['y'])
+            if xy_move and cur['x'] is not None and new_z is not None:
+                for i, (rx0, ry0, rx1, ry1) in enumerate(footprints):
+                    if printed_top[i] > new_z and _seg_hits_rect(
+                            cur['x'], cur['y'], new_x, new_y, rx0, ry0, rx1, ry1):
+                        problems.append(
+                            'line %d: travel at Z%g crosses tower T%d (printed to Z%g)'
+                            % (lineno, new_z, i, printed_top[i]))
+            cur['x'], cur['y'], cur['z'] = new_x, new_y, new_z
+            if extruding and new_x is not None and new_y is not None and new_z is not None:
+                for i, (rx0, ry0, rx1, ry1) in enumerate(footprints):
+                    if rx0 <= new_x <= rx1 and ry0 <= new_y <= ry1:
+                        printed_top[i] = max(printed_top[i], new_z)
+    if not has_accel:
+        problems.append('no SET_VELOCITY_LIMIT ACCEL=... (ringing amplitude would follow the printer default)')
     if towers != HEAD_COUNT:
         problems.append('expected %d towers, found %d' % (HEAD_COUNT, towers))
     for t in range(HEAD_COUNT):

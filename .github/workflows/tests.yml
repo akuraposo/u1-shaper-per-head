@@ -17,8 +17,12 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Run tests (stdlib only, no printer)
         run: python3 -m unittest discover -s tests -v
-      - name: Residual table smoke test
-        run: python3 tools/residual_table.py > /dev/null
+      - name: Residual table + mass sensitivity smoke test
+        run: |
+          python3 tools/residual_table.py > /dev/null
+          python3 tools/mass_sensitivity.py > /dev/null
+      - name: Analyzer accuracy sweep
+        run: python3 tools/analyzer_accuracy.py
       - name: Ringing tower generate + validate
         run: |
           python3 tools/ringing_tower.py --out /tmp/t.gcode

@@ -42,6 +42,27 @@ every swap, leaving whichever head changed last as the global value.
 directly, and never calls `_save_input_shaper_params()` (the test suite checks
 this with an AST walk over the module source).
 
+### The functions the module calls instead
+
+| Line | Code |
+|---|---|
+| 154-164 | `_save_input_shaper_params()` - writes `input_shaper.json` through `printer.update_snapmaker_config_file()` |
+| 184-208 | `_update_input_shaping(error=None)` - pushes the shaper impulse responses to every stepper through `chelper`; the firmware itself calls it from `connect()`, `disable_shaping()`, `enable_shaping()` and `cmd_SET_INPUT_SHAPER()` |
+| 141-152 | `connect()` - loads the shaper from `self._config` (the JSON) and calls `_update_input_shaping(error=self.printer.config_error)` |
+
+A tool change happens inside the `T` command after `toolhead.flush_step_generation()`
+(`extruder.py:1315`), which is the same state in which the firmware calls
+`_update_input_shaping()` itself; the module's call sits in that same context.
+
+### SHAPER_CALIBRATE also lands in the global file
+
+`klippy/extras/shaper_calibrate.py::apply_params()` applies a calibration
+result by calling `input_shaper.cmd_SET_INPUT_SHAPER(...)`, which ends in
+`_save_input_shaper_params()` (`input_shaper.py:223`).  So each `SHAPER_CALIBRATE`
+run (with a given toolhead loaded) overwrites the global `input_shaper.json`
+with that head's numbers - another reason the per-head values belong in our own
+JSON and the stock shaper can be pinned with the optional `"stock"` block.
+
 ## 3. The hook the module uses
 
 `klippy/kinematics/extruder.py` (vendored: `firmware_refs/extruder_excerpt.txt`):
@@ -56,6 +77,20 @@ So the firmware already tells anyone listening which toolhead just became
 active.  `u1_head_shaper.py` registers for `extruder:activate_extruder`,
 reads `toolhead.get_extruder().extruder_index` (falling back to `extruder_num`,
 then to the extruder name) and applies that head's shaper.
+
+## 3b. The tower G-code's temperature syntax is the U1's own
+
+`klippy/kinematics/extruder.py` registers its own `M104` / `M109`
+(`extruder_excerpt.txt:600-601`), and both take `S` and `T`:
+
+```
+1283    def cmd_M104(self, gcmd, wait=False):
+1285        temp = gcmd.get_float('S', 0.)
+1286        index = gcmd.get_int('T', None, minval=0)
+1292    def cmd_M109(self, gcmd):        # wait=True
+```
+
+So `M109 S210 T0` in `tools/ringing_tower.py` is valid on the U1.
 
 ## 4. The shaper math comes from the same firmware
 
@@ -74,7 +109,26 @@ scores.
   is why `tools/ringing_tower.py` + `tools/ringing_analyzer.py` exist as the
   no-accelerometer measurement path.
 
-## 6. Field check
+## 6. Install facts on the extended firmware (paxx12 docs)
+
+Source: `paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware`, checked 22 Dec 2026.
+
+- `README.md`: "builds custom firmware for the Snapmaker U1 3D printer, enabling
+  debug features like SSH access" (the module needs that SSH access).
+- Tree paths from the overlays:
+  `overlays/firmware-extended/31-feature-afc-lite/root/home/lava/klipper/klippy/extras/AFC.py`
+  -> the Klipper extras live in `/home/lava/klipper/klippy/extras/`.
+- `docs/data_persistence.md`: "By default, Snapmaker firmware resets all system
+  changes on reboot for stability." / "The `/home/lava/printer_data` directory
+  always persists" / "Firmware upgrades automatically remove all persisted
+  changes and delete `/oem/.debug`."
+
+That is why the default `json_path` is
+`/home/lava/printer_data/config/shaper_per_head.json` (persists by itself) and
+why the README says the module file in `klippy/extras` needs `/oem/.debug` and
+a re-copy after a firmware upgrade.
+
+## 7. Field check
 
 All 171 Innovation Fund Phase 2 submissions (fetched from the Snapmaker forum
 category `innovation-fund-phase-2-project-submission` on 22 Dec 2026) were

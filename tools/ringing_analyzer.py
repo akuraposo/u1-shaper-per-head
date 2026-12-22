@@ -182,10 +182,29 @@ def column_profile(gray, roi):
     return [v / (y1 - y0) for v in profile]
 
 
+def _linear_detrend(sig):
+    """Remove offset and slope (least squares) so uneven lighting cannot bias the period."""
+    n = len(sig)
+    xm = (n - 1) / 2.0
+    ym = sum(sig) / n
+    sxx = sum((i - xm) ** 2 for i in range(n))
+    sxy = sum((i - xm) * (sig[i] - ym) for i in range(n))
+    slope = sxy / sxx if sxx else 0.0
+    return [sig[i] - (ym + slope * (i - xm)) for i in range(n)]
+
+
 def detrend(sig, window=None):
+    """Linear detrend, then subtract a moving average (default window n/6).
+
+    The moving average removes slow lighting drift.  Window n/6 was chosen by
+    sweeping n/8, n/6, n/4 on the synthetic set: n/8 (the first version) left a
+    +0.6% period bias because the window was about one ripple period wide; n/6
+    keeps the worst error under 0.4% with and without the lighting gradient.
+    """
+    sig = _linear_detrend(sig)
     n = len(sig)
     if window is None:
-        window = max(5, n // 8)
+        window = max(5, n // 6)
     if window % 2 == 0:
         window += 1
     half = window // 2
@@ -233,19 +252,25 @@ def period_from_profile(profile):
     return lag + delta, b
 
 
-def analyze_roi(gray, roi, speed, mm_per_px=None, roi_mm=None):
+MIN_CONFIDENCE = 0.2
+
+
+def analyze_roi(gray, roi, speed, mm_per_px=None, roi_mm=None, min_confidence=MIN_CONFIDENCE):
     profile = column_profile(gray, roi)
     period_px, conf = period_from_profile(profile)
     if mm_per_px is None:
         if roi_mm is None:
             raise ValueError('give --mm-per-px or --roi-mm')
         mm_per_px = roi_mm / len(profile)
+    if mm_per_px <= 0 or speed <= 0:
+        raise ValueError('speed and mm-per-px must be positive')
     wavelength_mm = period_px * mm_per_px
     return {
         'freq_hz': round(speed / wavelength_mm, 2),
         'period_px': round(period_px, 2),
         'wavelength_mm': round(wavelength_mm, 3),
         'confidence': round(conf, 3),
+        'reliable': conf >= min_confidence,
         'profile_len': len(profile),
         'mm_per_px': round(mm_per_px, 4),
     }
@@ -278,6 +303,8 @@ def main(argv=None):
     ap.add_argument('--roi', type=parse_roi, action='append', default=None,
                     help='x0,y0,x1,y1 in pixels (repeatable)')
     ap.add_argument('--label', action='append', default=None, help='label per --roi, e.g. T0')
+    ap.add_argument('--min-confidence', type=float, default=MIN_CONFIDENCE,
+                    help='below this autocorrelation peak the result is flagged unreliable (default 0.2)')
     ap.add_argument('--json', action='store_true')
     args = ap.parse_args(argv)
     w, h, gray = read_image(args.image)
@@ -285,7 +312,7 @@ def main(argv=None):
     labels = args.label or ['roi%d' % i for i in range(len(rois))]
     out = []
     for label, roi in zip(labels, rois):
-        res = analyze_roi(gray, roi, args.speed, args.mm_per_px, args.roi_mm)
+        res = analyze_roi(gray, roi, args.speed, args.mm_per_px, args.roi_mm, args.min_confidence)
         res['label'] = label
         res['roi'] = roi
         res['recommend'] = recommend(res['freq_hz'])
@@ -294,10 +321,11 @@ def main(argv=None):
         print(json.dumps(out if len(out) > 1 else out[0], indent=2))
     else:
         for r in out:
-            print('%s: %.2f Hz  (ripple %.2f px = %.3f mm at %.1f mm/s, confidence %.2f) -> %s %.1f Hz'
+            flag = '' if r['reliable'] else '  [unreliable: no clear ripple found - do not store this value]'
+            print('%s: %.2f Hz  (ripple %.2f px = %.3f mm at %.1f mm/s, confidence %.2f) -> %s %.1f Hz%s'
                   % (r['label'], r['freq_hz'], r['period_px'], r['wavelength_mm'], args.speed,
-                     r['confidence'], r['recommend']['type'], r['recommend']['freq']))
-    return 0
+                     r['confidence'], r['recommend']['type'], r['recommend']['freq'], flag))
+    return 0 if all(r['reliable'] for r in out) else 2
 
 
 if __name__ == '__main__':
