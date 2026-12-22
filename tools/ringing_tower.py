@@ -57,8 +57,6 @@ def generate(speed=120.0, accel=8000.0, height=40.0, nozzle_c=210.0, bed_c=60.0,
     add('; speed=%g mm/s accel=%g tower=%g mm height=%g mm layer=%g mm' % (speed, accel, tower, layers * layer, layer))
     add('; one tower per toolhead T0..T3; wavelength on the wall = speed / frequency')
     add('M140 S%g' % bed_c)
-    for t in range(HEAD_COUNT):
-        add('M104 S%g T%d' % (nozzle_c, t))
     add('G28')
     add('G90')
     add('M83')
@@ -80,7 +78,8 @@ def generate(speed=120.0, accel=8000.0, height=40.0, nozzle_c=210.0, bed_c=60.0,
             add('G1 X%.3f Y%.3f E%.5f F%g' % (x + tower, y + tower, tower * e_mm, f_print))
             add('G1 X%.3f Y%.3f E%.5f F%g' % (x, y + tower, tower * e_mm, f_print))
             add('G1 X%.3f Y%.3f E%.5f F%g' % (x, y, tower * e_mm, f_print))
-    add('; heaters off')
+        add('M104 S0 T%d' % t)
+    add('; heaters off (safety)')
     for t in range(HEAD_COUNT):
         add('M104 S0 T%d' % t)
     add('M140 S0')

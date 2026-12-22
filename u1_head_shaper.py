@@ -339,12 +339,18 @@ class HeadShaper:
         base_type = gcmd.get('SHAPER_TYPE', None)
         base_freq = gcmd.get_float('SHAPER_FREQ', None, minval=0., maxval=FREQ_MAX)
         base_damp = gcmd.get_float('DAMPING_RATIO', None, minval=0., maxval=0.99)
+        has_axis_freq = any(('SHAPER_FREQ_' + axis.upper()) in gcmd.get_command_parameters()
+                            for axis in AXES)
+        if head not in self.heads and base_freq is None and not has_axis_freq:
+            raise gcmd.error('SET_HEAD_SHAPER: T%d has no entry yet, give SHAPER_FREQ '
+                             '(or SHAPER_FREQ_X/SHAPER_FREQ_Y)' % head)
         entry = {'x': dict(self.heads.get(head, {}).get('x', {})),
                  'y': dict(self.heads.get(head, {}).get('y', {}))}
         for axis in AXES:
             cur = entry[axis]
             shaper_type = gcmd.get('SHAPER_TYPE_' + axis.upper(), base_type) or cur.get('type') or 'mzv'
-            freq = gcmd.get_float('SHAPER_FREQ_' + axis.upper(), base_freq if base_freq is not None else cur.get('freq', 0.0),
+            default_freq = base_freq if base_freq is not None else cur.get('freq', 0.0)
+            freq = gcmd.get_float('SHAPER_FREQ_' + axis.upper(), default_freq,
                                   minval=0., maxval=FREQ_MAX)
             damping = gcmd.get_float('DAMPING_RATIO_' + axis.upper(),
                                      base_damp if base_damp is not None else cur.get('damping_ratio', 0.1),

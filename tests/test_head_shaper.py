@@ -336,6 +336,16 @@ class HeadShaperTests(unittest.TestCase):
         with self.assertRaises(FakeGcodeError):
             h.run('SET_HEAD_SHAPER', HEAD=0, SHAPER_TYPE='bogus', SHAPER_FREQ=50)
 
+    def test_set_head_shaper_needs_a_frequency_for_a_new_head(self):
+        h = Harness(self.path)
+        with self.assertRaises(FakeGcodeError):
+            h.run('SET_HEAD_SHAPER', HEAD=1)
+
+    def test_set_head_shaper_can_keep_existing_freq_while_changing_type(self):
+        h = Harness(self.path)
+        h.run('SET_HEAD_SHAPER', HEAD=2, SHAPER_TYPE='ei')
+        self.assertEqual(h.module.heads[2]['x'], {'type': 'ei', 'freq': 60.0, 'damping_ratio': 0.1})
+
     def test_reload_head_shaper_picks_up_edits(self):
         h = Harness(self.path)
         write_heads(self.path, {'0': {'x': {'type': 'zvd', 'freq': 55.0}, 'y': {'type': 'zvd', 'freq': 48.0}}})
@@ -444,6 +454,51 @@ class FirmwareContractTests(unittest.TestCase):
                  if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
                  and n.func.attr == '_save_input_shaper_params']
         self.assertEqual(calls, [], 'module code must not call ._save_input_shaper_params()')
+
+
+class ApiSignatureTests(unittest.TestCase):
+    """The Klipper APIs the module calls, checked against vendored signatures."""
+
+    def setUp(self):
+        with open(os.path.join(ROOT, 'firmware_refs', 'api_contract.txt'), encoding='utf-8') as fh:
+            self.api = fh.read()
+        with open(os.path.join(ROOT, 'u1_head_shaper.py'), encoding='utf-8') as fh:
+            self.src = fh.read()
+
+    def test_klipper_signatures_match_our_calls(self):
+        for needle in (
+                'def get(self, option, default=sentinel',
+                'def getfloat(self, option, default=sentinel, minval=None, maxval=None,',
+                'def getboolean(self, option, default=sentinel',
+                'def get_printer(self)',
+                'error = ConfigError',
+                'def get_command_parameters(self)',
+                'def get_int(self, name, default=sentinel, minval=None, maxval=None)',
+                'def get_float(self, name, default=sentinel, minval=None, maxval=None,',
+                'def register_command(self, cmd, func, when_not_ready=False, desc=None)',
+                'def lookup_object(self, name, default=configfile.sentinel)',
+                'def register_event_handler(self, event, callback)',
+                'event_handlers.get("klippy:ready", [])',
+                'event_handlers.get("klippy:connect", [])'):
+            self.assertIn(needle, self.api, needle)
+
+    def test_register_command_uses_the_desc_keyword(self):
+        import ast
+        tree = ast.parse(self.src)
+        calls = [n for n in ast.walk(tree)
+                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                 and n.func.attr == 'register_command']
+        self.assertEqual(len(calls), 3)
+        for call in calls:
+            self.assertIn('desc', [k.arg for k in call.keywords])
+
+    def test_lookup_object_passes_none_as_default(self):
+        self.assertIn("lookup_object('input_shaper', None)", self.src)
+        self.assertIn("lookup_object('toolhead', None)", self.src)
+
+    def test_events_we_hook_exist_in_klipper(self):
+        self.assertIn("register_event_handler('klippy:ready'", self.src)
+        self.assertIn("register_event_handler('extruder:activate_extruder'", self.src)
 
 
 if __name__ == '__main__':

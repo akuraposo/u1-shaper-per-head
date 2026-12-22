@@ -10,6 +10,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 sys.path.insert(0, os.path.join(ROOT, 'firmware_refs'))
 
+import gcode_stats  # noqa: E402
 import make_synthetic_ringing  # noqa: E402
 import mass_sensitivity  # noqa: E402
 import residual_table  # noqa: E402
@@ -61,7 +62,7 @@ class RingingTowerTests(unittest.TestCase):
         self.assertTrue(any('T4' in p for p in problems), problems)
 
     def test_validator_catches_missing_heater_off(self):
-        text = ringing_tower.generate().replace('M104 S0 T2\n', '', 1)
+        text = ringing_tower.generate().replace('M104 S0 T2\n', '')
         problems = ringing_tower.validate(text)
         self.assertTrue(any('heater-off for T2' in p for p in problems), problems)
 
@@ -163,10 +164,39 @@ class AnalyzerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ringing_analyzer.analyze_roi(rows, [40, 60, 440, 180], 120.0, mm_per_px=-0.05)
 
+    def test_survives_a_5px_blur(self):
+        rows = make_synthetic_ringing.make(54.0, seed=5)
+        blurred = []
+        for row in rows:
+            n = len(row)
+            blurred.append([sum(row[max(0, i - 2):min(n, i + 3)]) // (min(n, i + 3) - max(0, i - 2))
+                            for i in range(n)])
+        res = ringing_analyzer.analyze_roi(blurred, [40, 60, 440, 180], 120.0, mm_per_px=0.05)
+        self.assertAlmostEqual(res['freq_hz'], 54.0, delta=1.0, msg=res)
+        self.assertTrue(res['reliable'])
+
     def test_recommendation_shape(self):
         rec = ringing_analyzer.recommend(57.84)
         self.assertEqual(rec['type'], 'mzv')
         self.assertEqual(rec['freq'], 57.8)
+
+
+class GcodeStatsTests(unittest.TestCase):
+    def test_tower_stats(self):
+        stats = gcode_stats.simulate(ringing_tower.generate())
+        self.assertEqual(stats['extrusions_outside_footprint'], 0)
+        self.assertEqual(len(stats['heads']), 4)
+        for h in stats['heads']:
+            self.assertEqual(h['layers'], 200)
+            self.assertAlmostEqual(h['z_max'], 40.0, delta=1e-6)
+            self.assertAlmostEqual(h['grams'], 1.071, delta=0.005)
+        self.assertAlmostEqual(stats['total_grams'], 4.285, delta=0.02)
+        self.assertGreater(stats['motion_time_s'], 300)
+
+    def test_flags_extrusion_outside_footprint(self):
+        bad = ringing_tower.generate().replace('G1 X42.000 Y40.000 E0.44901 F7200',
+                                               'G1 X60.000 Y40.000 E0.44901 F7200', 1)
+        self.assertEqual(gcode_stats.simulate(bad)['extrusions_outside_footprint'], 1)
 
 
 class MassSensitivityTests(unittest.TestCase):

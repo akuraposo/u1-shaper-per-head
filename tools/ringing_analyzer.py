@@ -32,7 +32,6 @@ put a ruler or a caliper across the 12 mm tower wall in the same shot, or pass
 
 import argparse
 import json
-import math
 import struct
 import sys
 import zlib

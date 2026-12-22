@@ -1,0 +1,20 @@
+# klippy/configfile.py (Snapmaker/u1-klipper, main @ 2026-12-16)
+12:error = ConfigError
+18:    error = ConfigError
+24:    def get_printer(self):
+60:    def get(self, option, default=sentinel, note_valid=True):
+67:    def getfloat(self, option, default=sentinel, minval=None, maxval=None,
+72:    def getboolean(self, option, default=sentinel, note_valid=True):
+
+# klippy/gcode.py (Snapmaker/u1-klipper, main @ 2026-12-16)
+31:    def get_command_parameters(self):
+59:    def get(self, name, default=sentinel, parser=str, minval=None, maxval=None,
+85:    def get_int(self, name, default=sentinel, minval=None, maxval=None):
+87:    def get_float(self, name, default=sentinel, minval=None, maxval=None,
+128:    def register_command(self, cmd, func, when_not_ready=False, desc=None):
+
+# klippy/klippy.py (Snapmaker/u1-klipper, main @ 2026-12-16)
+337:    def lookup_object(self, name, default=configfile.sentinel):
+394:            for cb in self.event_handlers.get("klippy:connect", []):
+486:            for cb in self.event_handlers.get("klippy:ready", []):
+607:    def register_event_handler(self, event, callback):

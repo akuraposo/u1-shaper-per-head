@@ -97,16 +97,32 @@ real `InputShaper`:
 `python3 tools/ringing_tower.py --out examples/ringing_tower_4head.gcode`
 
 ```
-wrote examples/ringing_tower_4head.gcode (4042 lines, 123798 bytes)
+wrote examples/ringing_tower_4head.gcode (4042 lines, 123799 bytes)
 OK: fits the U1 envelope (0..270 mm, T0..T3, <=300 C nozzle, <=100 C bed)
 ```
 
 Four 12 x 12 mm single-wall towers, one per toolhead, 40 mm tall, 120 mm/s,
 `SET_VELOCITY_LIMIT ACCEL=8000 ACCEL_TO_DECEL=8000`, Z lifted to 50 mm before
-each travel between towers.  The validator checks bed/Z bounds, T0..T3 only,
+each travel between towers, and each head is heated (`M109 S210 Tn`) only right
+before its own tower and switched off (`M104 S0 Tn`) after it - the other three
+nozzles are not sitting hot for minutes.  The validator checks bed/Z bounds, T0..T3 only,
 nozzle <= 300 C, bed <= 100 C, no extrusion before `M109`, the accel command,
 heaters off at the end, and a segment-vs-tower collision test (a travel at a Z
 below a tower that is already printed cannot cross its footprint).
+
+### What the file will actually do
+
+`python3 tools/gcode_stats.py examples/ringing_tower_4head.gcode`:
+
+```
+moves: 4010 (3200 extruding), extrusions outside the tower footprint: 0
+| head | filament mm | grams | Z range | layers |
+| T0 | 359.21 | 1.071 | 0.2..40.0 | 200 |
+| T1 | 359.21 | 1.071 | 0.2..40.0 | 200 |
+| T2 | 359.21 | 1.071 | 0.2..40.0 | 200 |
+| T3 | 359.21 | 1.071 | 0.2..40.0 | 200 |
+total: 4.284 g, motion time ~369.6 s (6.16 min, acceleration ignored)
+```
 
 ## 6. Photo analyzer accuracy (synthetic ringing photos)
 
@@ -129,15 +145,22 @@ one ripple period wide; the current linear-detrend + n/6 moving average brings
 it to 0.34%.  A photo with no clear ripple is flagged `unreliable` (exit code 2)
 instead of returning a number that looks like a measurement.  The scale
 (`--mm-per-px`) is the dominant error source on a real photo: a 2% scale error
-is a 2% frequency error, so put a ruler in the frame.
+is a 2% frequency error (a 0.8x perspective squeeze with the wrong scale read
+67.55 Hz for a 54 Hz ripple), so put a ruler in the frame. A 5 px horizontal
+blur moves the estimate by less than 0.1%.
 
 ## 7. Test suite
 
-`python3 -m unittest discover -s tests` -> **57 tests, OK**
+`python3 -m unittest discover -s tests` -> **66 tests, OK**
 
-| File | Tests | What |
+| Class | Tests | What |
 |---|---|---|
-| `test_head_shaper.py::HeadShaperTests` | 20 | module vs a fake printer that mirrors the firmware API |
-| `test_head_shaper.py::FirmwareContractTests` | 5 | vendored `u1-klipper` source: single global shaper, persisting `SET_INPUT_SHAPER`, the attributes we set, the `extruder:activate_extruder` event, AST check that `_save_input_shaper_params` is never called |
-| `test_real_class.py::RealClassTests` | 7 | the real `InputShaper` class with a stub FFI and fake stepper |
-| `test_tools.py` | 25 | 3 residual math, 11 tower generator/validator, 8 analyzer (incl. reliability), 3 mass sensitivity |
+| `HeadShaperTests` | 22 | module vs a fake printer that mirrors the firmware API |
+| `FirmwareContractTests` | 5 | vendored `u1-klipper` source: single global shaper, persisting `SET_INPUT_SHAPER`, attributes, event, AST check |
+| `ApiSignatureTests` | 4 | the Klipper API signatures the module calls (`register_command(desc=)`, `lookup_object(default)`, `get/int/float/boolean`, `klippy:ready`, `extruder:activate_extruder`) against `firmware_refs/api_contract.txt` |
+| `RealClassTests` | 7 | the real `InputShaper` class with a stub FFI and fake stepper |
+| `RingingTowerTests` | 11 | generator, envelope, accel, Z-lift, collision |
+| `AnalyzerTests` | 9 | round trip, noise-only unreliable, scale, blur |
+| `ResidualTests` | 3 | residual math |
+| `MassSensitivityTests` | 3 | mass -> frequency table |
+| `GcodeStatsTests` | 2 | filament/grams/layers/outside-footprint simulation |

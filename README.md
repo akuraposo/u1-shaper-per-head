@@ -9,7 +9,7 @@ automatically on every tool change.
 - **Module:** `u1_head_shaper.py` - a Klipper extra for `Snapmaker/u1-klipper`
 - **Measurement without an accelerometer:** `tools/ringing_tower.py` (4-tower test print) + `tools/ringing_analyzer.py` (photo -> Hz)
 - **Numbers:** `tools/residual_table.py` (what the stock shaper leaves on a detuned head), `tools/mass_sensitivity.py` (how much a mass change moves the resonance)
-- **Tests:** 57, stdlib only, no printer needed: `python3 -m unittest discover -s tests`
+- **Tests:** 66, stdlib only, no printer needed: `python3 -m unittest discover -s tests`
 
 ---
 
@@ -46,7 +46,7 @@ change. It needs a Klipper extra that updates the shaper objects directly.
 | `u1_head_shaper.py` | Klipper extra. Hooks `extruder:activate_extruder` (`extruder.py:1317`, `:1817`), reads the active head from `extruder_index` (`extruder.py:449`), applies that head's shaper from `shaper_per_head.json`, restores the stock shaper for heads without an entry. Never calls `_save_input_shaper_params()`. |
 | `tools/residual_table.py` | Residual vibration of the stock shaper vs a tuned one, computed with Klipper's `shaper_defs.py` and `_estimate_shaper` formula. |
 | `tools/mass_sensitivity.py` | First-principles table: if a toolhead is s of the moving mass, the empty-carriage swap move resonates `1/sqrt(1-s)` higher - and what the stock shaper leaves of it. |
-| `tools/ringing_tower.py` | Generates a 4-tower ringing test G-code (one tower per toolhead, safe-Z travel between towers, `SET_VELOCITY_LIMIT ACCEL=...`) and validates it against the U1 envelope (270 mm bed, T0..T3, 300 C / 100 C, no cold extrusion, heaters off, no travel at a Z below a printed tower). |
+| `tools/ringing_tower.py` | Generates a 4-tower ringing test G-code (one tower per toolhead, each head heated only before its own tower, safe-Z travel between towers, `SET_VELOCITY_LIMIT ACCEL=...`) and validates it against the U1 envelope (270 mm bed, T0..T3, 300 C / 100 C, no cold extrusion, heaters off, no travel at a Z below a printed tower). |
 | `tools/ringing_analyzer.py` | Photo of a tower wall -> ringing frequency in Hz (stdlib PNG/PGM/PPM reader, autocorrelation, parabolic peak refinement, `--json`). |
 | `tools/make_synthetic_ringing.py`, `tools/analyzer_accuracy.py` | Synthetic ringing photos with a known frequency and the accuracy sweep. |
 | `tools/demo_trace.py` | What the module does across a T0..T3 print, on the test suite's fake printer. |
@@ -93,12 +93,16 @@ and wear, and the larger, measurable effect is the swap phase - the ship plan
 weighs the carriage and a toolhead on the real printer to turn this into two
 measured numbers.
 
-**Tests** - `python3 -m unittest discover -s tests`: **57 tests, OK**. 20 module
+**Tower G-code stats** - `python3 tools/gcode_stats.py examples/ringing_tower_4head.gcode`:
+4010 moves (3200 extruding), 0 extrusions outside the tower footprint, 1.071 g
+of filament per head (4.284 g total), Z 0.2-40.0 mm in 200 layers,
+~6.2 min of motion.
+
+**Tests** - `python3 -m unittest discover -s tests`: **66 tests, OK**. 22 module
 tests on a fake printer, **7 tests that drive the real `InputShaper` class from
-`firmware_refs/input_shaper.py`** (stub FFI, fake stepper: the impulse responses
-that reach the FFI are checked for each head, and the global config file is
-proven untouched), 5 contract tests, 25 tool tests (3 residual, 11 tower,
-8 analyzer, 3 mass).
+`firmware_refs/input_shaper.py`** (stub FFI, fake stepper), 5 contract tests, 4
+Klipper API-signature tests, 28 tool tests (3 residual, 11 tower, 9 analyzer,
+3 mass, 2 gcode stats).
 
 ## Install (needs SSH on the printer)
 

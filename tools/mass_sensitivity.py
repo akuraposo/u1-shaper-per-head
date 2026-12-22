@@ -80,7 +80,8 @@ def main(argv=None):
         return 0
     print('Stock shaper: X mzv %.1f Hz, Y mzv %.1f Hz, damping %.2f\n'
           % (STOCK_X[1], STOCK_Y[1], STOCK_X[2]))
-    print('| Toolhead share of moving mass | Swap X freq | Swap Y freq | Shift | Stock residual X | Stock residual Y | Worse |')
+    print('| Toolhead share of moving mass | Swap X freq | Swap Y freq | Shift '
+          '| Stock residual X | Stock residual Y | Worse |')
     print('|---|---|---|---|---|---|---|')
     for r in rows:
         print('| %d%% | %.1f Hz | %.1f Hz | +%.1f%% | %.1f%% | %.1f%% | **%.1f%%** |' % (
