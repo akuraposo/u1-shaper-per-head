@@ -1,40 +1,74 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><style>
-  html,body{margin:0;padding:0;width:1600px;height:900px;overflow:hidden;background:#0b1020;font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif;color:#e8eefc}
-  .wrap{position:absolute;inset:0;padding:64px 80px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;
-        background:radial-gradient(1200px 600px at 85% -10%,#1d3b7a 0%,rgba(29,59,122,0) 60%),radial-gradient(900px 500px at -10% 110%,#123c36 0%,rgba(18,60,54,0) 60%),#0b1020}
-  .kicker{font-size:22px;letter-spacing:.18em;text-transform:uppercase;color:#7fb2ff;font-weight:600}
-  h1{font-size:104px;line-height:1;margin:18px 0 10px;font-weight:800;letter-spacing:-2px}
-  h1 span{color:#5eead4}
-  .sub{font-size:34px;color:#b9c6e2;max-width:1150px;line-height:1.25}
-  .row{display:flex;gap:22px;margin-top:26px}
-  .card{flex:1;border:1px solid #2a3a63;border-radius:18px;padding:22px 24px;background:rgba(16,24,48,.72)}
-  .card .t{font-size:20px;color:#8fa5cc;letter-spacing:.08em;text-transform:uppercase}
-  .card .f{font-size:56px;font-weight:800;margin-top:6px}
-  .card .f small{font-size:22px;color:#8fa5cc;font-weight:600;margin-left:6px}
-  .card.t0{border-color:#3b6bd6}.card.t0 .f{color:#8ab4ff}
-  .card.t1{border-color:#2f9e8f}.card.t1 .f{color:#5eead4}
-  .card.t2{border-color:#b07a2a}.card.t2 .f{color:#f7c66b}
-  .card.t3{border-color:#a8558f}.card.t3 .f{color:#f2a3d8}
-  .note{font-size:23px;color:#a9b9d8;margin-top:24px;line-height:1.45}
-  .foot{position:absolute;left:80px;right:80px;bottom:52px;display:flex;justify-content:space-between;align-items:center;font-size:22px;color:#a9b9d8;border-top:1px solid #22304f;padding-top:22px}
-  .foot b{color:#e8eefc}
-  code{font-family:Consolas,Menlo,monospace;color:#cfe0ff}
-</style></head><body><div class="wrap">
-  <div>
-    <div class="kicker">Snapmaker U1 · Innovation Fund Phase 2 · U1 Hardware Sponsorship</div>
-    <h1>U1 Shaper<span>PerHead</span></h1>
-    <div class="sub">The stock firmware runs one input shaper for all four toolheads. Measure each head, store its own shaper, switch it on every tool change.</div>
-    <div class="row">
-      <div class="card t0"><div class="t">T0</div><div class="f">54.0<small>Hz</small></div></div>
-      <div class="card t1"><div class="t">T1</div><div class="f">57.8<small>Hz</small></div></div>
-      <div class="card t2"><div class="t">T2</div><div class="f">51.2<small>Hz</small></div></div>
-      <div class="card t3"><div class="t">T3</div><div class="f">59.5<small>Hz</small></div></div>
+<html lang="en"><head><meta charset="utf-8"><title>U1 ShaperPerHead — cover</title>
+<style>
+  @font-face { font-family: "Archivo"; src: url("fonts/archivo-var-latin.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  @font-face { font-family: "Plex Mono"; src: url("fonts/plex-mono-400-latin.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+  @font-face { font-family: "Plex Mono"; src: url("fonts/plex-mono-500-latin.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+  html, body { margin: 0; padding: 0; width: 1600px; height: 900px; overflow: hidden; background: #eff1ec; color: #131815; }
+  * { box-sizing: border-box; }
+  .page { position: absolute; inset: 0; padding: 56px 72px 48px; display: flex; flex-direction: column; font-family: "Archivo", "Segoe UI", sans-serif; }
+  .mono { font-family: "Plex Mono", monospace; }
+  .masthead { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 16px; border-bottom: 1px solid #c4cbc1; }
+  .brand { font-weight: 700; font-size: 26px; letter-spacing: -0.01em; }
+  .brand span { color: #b02a0f; }
+  .meta { font-size: 22px; color: #3d4842; }
+  .body { flex: 1; display: grid; grid-template-columns: 1.25fr 1fr; gap: 72px; align-items: center; padding: 30px 0 26px; }
+  h1 { margin: 0 0 22px; font-size: 104px; line-height: 0.98; font-weight: 800; letter-spacing: -0.035em; }
+  .lede { margin: 0 0 20px; font-size: 29px; line-height: 1.34; color: #3d4842; max-width: 30ch; }
+  .lede b { color: #131815; font-weight: 600; }
+  .facts { margin: 0; font-size: 21px; line-height: 1.55; color: #3d4842; }
+  .facts code { font-family: "Plex Mono", monospace; font-size: 20px; color: #131815; }
+  .slip { background: #f4f5f0; border: 1px solid #131815; border-radius: 2px; padding: 8px 30px 14px; }
+  .slip .cap { display: flex; justify-content: space-between; font-size: 19px; color: #3d4842; padding: 12px 0 10px; }
+  .row { display: grid; grid-template-columns: 58px 1fr auto auto; align-items: center; gap: 16px;
+          padding: 12px 0; border-top: 1px solid #c4cbc1; }
+  .hlab { font-family: "Plex Mono", monospace; font-size: 26px; font-weight: 500; color: #131815; }
+  .wave { display: block; overflow: visible; }
+  .wave path { fill: none; stroke: #b02a0f; stroke-width: 2.2; stroke-linecap: round; opacity: .85; }
+  .num { font-weight: 800; font-size: 58px; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; line-height: 1; }
+  .unit { font-size: 24px; color: #3d4842; font-weight: 600; }
+  .slipnote { font-family: "Plex Mono", monospace; font-size: 15px; color: #3d4842; padding-top: 10px; border-top: 1px solid #c4cbc1; white-space: nowrap; }
+  .foot { display: flex; justify-content: space-between; align-items: baseline; gap: 24px; padding-top: 16px; border-top: 1px solid #c4cbc1; font-size: 21px; color: #3d4842; }
+  .foot b { color: #131815; font-weight: 600; }
+</style></head>
+<body><div class="page">
+  <div class="masthead">
+    <div class="brand">U1 Shaper<span>PerHead</span></div>
+    <div class="meta">Snapmaker U1 Innovation Fund · Phase 2 · U1 Hardware Sponsorship</div>
+  </div>
+  <div class="body">
+    <div>
+      <h1>One input shaper per toolhead</h1>
+      <p class="lede">The stock U1 firmware runs <b>one</b> shaper for all four toolheads. Each head is its own assembly. Measure each one, store it, switch it on every tool change.</p>
+      <p class="facts">Klipper extra · hooks <code>extruder:activate_extruder</code><br>A ringing tower + photo analyzer measure the four heads<br><code>SET_INPUT_SHAPER</code> rewrites the global file — this module never does</p>
     </div>
-    <div class="note">Klipper extra · hooks <code>extruder:activate_extruder</code> · <code>SET_INPUT_SHAPER</code> persists the global file, this module does not · <br>ringing tower + photo analyzer (stdlib only) · a 46 Hz head keeps 13.5% of its vibration under the stock shaper, 0.0% under its own</div>
+    <div class="slip">
+      <div class="cap"><span>Ringing frequency, per toolhead</span><span class="mono">example values</span></div>
+        <div class="row">
+          <span class="hlab">T0</span>
+          <svg class="wave" viewBox="0 0 250 44" width="250" height="44" aria-hidden="true"><path d="M0.0 22.0 L1.2 17.8 L2.5 13.8 L3.8 10.3 L5.0 7.4 L6.2 5.4 L7.5 4.2 L8.8 4.1 L10.0 4.9 L11.2 6.7 L12.5 9.3 L13.8 12.6 L15.0 16.4 L16.2 20.6 L17.5 24.8 L18.8 28.9 L20.0 32.6 L21.2 35.7 L22.5 38.0 L23.8 39.5 L25.0 40.0 L26.2 39.5 L27.5 38.0 L28.8 35.7 L30.0 32.6 L31.2 28.9 L32.5 24.8 L33.8 20.6 L35.0 16.4 L36.2 12.6 L37.5 9.3 L38.8 6.7 L40.0 4.9 L41.2 4.1 L42.5 4.2 L43.8 5.4 L45.0 7.4 L46.2 10.3 L47.5 13.8 L48.8 17.8 L50.0 22.0 L51.2 26.2 L52.5 30.2 L53.8 33.7 L55.0 36.6 L56.2 38.6 L57.5 39.8 L58.8 39.9 L60.0 39.1 L61.2 37.3 L62.5 34.7 L63.8 31.4 L65.0 27.6 L66.2 23.4 L67.5 19.2 L68.8 15.1 L70.0 11.4 L71.2 8.3 L72.5 6.0 L73.8 4.5 L75.0 4.0 L76.2 4.5 L77.5 6.0 L78.8 8.3 L80.0 11.4 L81.2 15.1 L82.5 19.2 L83.8 23.4 L85.0 27.6 L86.2 31.4 L87.5 34.7 L88.8 37.3 L90.0 39.1 L91.2 39.9 L92.5 39.8 L93.8 38.6 L95.0 36.6 L96.2 33.7 L97.5 30.2 L98.8 26.2 L100.0 22.0 L101.2 17.8 L102.5 13.8 L103.8 10.3 L105.0 7.4 L106.2 5.4 L107.5 4.2 L108.8 4.1 L110.0 4.9 L111.2 6.7 L112.5 9.3 L113.8 12.6 L115.0 16.4 L116.2 20.6 L117.5 24.8 L118.8 28.9 L120.0 32.6 L121.2 35.7 L122.5 38.0 L123.8 39.5 L125.0 40.0 L126.2 39.5 L127.5 38.0 L128.8 35.7 L130.0 32.6 L131.2 28.9 L132.5 24.8 L133.8 20.6 L135.0 16.4 L136.2 12.6 L137.5 9.3 L138.8 6.7 L140.0 4.9 L141.2 4.1 L142.5 4.2 L143.8 5.4 L145.0 7.4 L146.2 10.3 L147.5 13.8 L148.8 17.8 L150.0 22.0 L151.2 26.2 L152.5 30.2 L153.8 33.7 L155.0 36.6 L156.2 38.6 L157.5 39.8 L158.8 39.9 L160.0 39.1 L161.2 37.3 L162.5 34.7 L163.8 31.4 L165.0 27.6 L166.2 23.4 L167.5 19.2 L168.8 15.1 L170.0 11.4 L171.2 8.3 L172.5 6.0 L173.8 4.5 L175.0 4.0 L176.2 4.5 L177.5 6.0 L178.8 8.3 L180.0 11.4 L181.2 15.1 L182.5 19.2 L183.8 23.4 L185.0 27.6 L186.2 31.4 L187.5 34.7 L188.8 37.3 L190.0 39.1 L191.2 39.9 L192.5 39.8 L193.8 38.6 L195.0 36.6 L196.2 33.7 L197.5 30.2 L198.8 26.2 L200.0 22.0 L201.2 17.8 L202.5 13.8 L203.8 10.3 L205.0 7.4 L206.2 5.4 L207.5 4.2 L208.8 4.1 L210.0 4.9 L211.2 6.7 L212.5 9.3 L213.8 12.6 L215.0 16.4 L216.2 20.6 L217.5 24.8 L218.8 28.9 L220.0 32.6 L221.2 35.7 L222.5 38.0 L223.8 39.5 L225.0 40.0 L226.2 39.5 L227.5 38.0 L228.8 35.7 L230.0 32.6 L231.2 28.9 L232.5 24.8 L233.8 20.6 L235.0 16.4 L236.2 12.6 L237.5 9.3 L238.8 6.7 L240.0 4.9 L241.2 4.1 L242.5 4.2 L243.8 5.4 L245.0 7.4 L246.2 10.3 L247.5 13.8 L248.8 17.8 L250.0 22.0"/></svg>
+          <span class="num">54.0</span><span class="unit">Hz</span>
+        </div>
+        <div class="row">
+          <span class="hlab">T1</span>
+          <svg class="wave" viewBox="0 0 250 44" width="250" height="44" aria-hidden="true"><path d="M0.0 22.0 L1.2 17.5 L2.5 13.3 L3.8 9.6 L5.0 6.8 L6.2 4.9 L7.5 4.0 L8.8 4.3 L10.0 5.8 L11.2 8.2 L12.5 11.5 L13.8 15.5 L15.0 19.9 L16.2 24.5 L17.5 28.8 L18.8 32.8 L20.0 36.0 L21.2 38.4 L22.5 39.7 L23.8 39.9 L25.0 39.0 L26.2 37.0 L27.5 34.1 L28.8 30.4 L30.0 26.1 L31.2 21.6 L32.5 17.1 L33.8 13.0 L35.0 9.4 L36.2 6.6 L37.5 4.7 L38.8 4.0 L40.0 4.4 L41.2 5.9 L42.5 8.5 L43.8 11.9 L45.0 15.9 L46.2 20.3 L47.5 24.8 L48.8 29.2 L50.0 33.1 L51.2 36.3 L52.5 38.6 L53.8 39.8 L55.0 39.9 L56.2 38.9 L57.5 36.8 L58.8 33.8 L60.0 30.0 L61.2 25.7 L62.5 21.2 L63.8 16.8 L65.0 12.6 L66.2 9.1 L67.5 6.4 L68.8 4.6 L70.0 4.0 L71.2 4.5 L72.5 6.1 L73.8 8.7 L75.0 12.2 L76.2 16.3 L77.5 20.7 L78.8 25.2 L80.0 29.6 L81.2 33.4 L82.5 36.5 L83.8 38.7 L85.0 39.9 L86.2 39.9 L87.5 38.7 L88.8 36.6 L90.0 33.5 L91.2 29.6 L92.5 25.3 L93.8 20.8 L95.0 16.4 L96.2 12.3 L97.5 8.8 L98.8 6.2 L100.0 4.5 L101.2 4.0 L102.5 4.6 L103.8 6.3 L105.0 9.0 L106.2 12.5 L107.5 16.6 L108.8 21.1 L110.0 25.6 L111.2 29.9 L112.5 33.7 L113.8 36.7 L115.0 38.8 L116.2 39.9 L117.5 39.8 L118.8 38.6 L120.0 36.3 L121.2 33.2 L122.5 29.3 L123.8 25.0 L125.0 20.4 L126.2 16.0 L127.5 12.0 L128.8 8.6 L130.0 6.0 L131.2 4.4 L132.5 4.0 L133.8 4.7 L135.0 6.5 L136.2 9.3 L137.5 12.9 L138.8 17.0 L140.0 21.5 L141.2 26.0 L142.5 30.3 L143.8 34.0 L145.0 37.0 L146.2 39.0 L147.5 39.9 L148.8 39.8 L150.0 38.4 L151.2 36.1 L152.5 32.9 L153.8 28.9 L155.0 24.6 L156.2 20.0 L157.5 15.6 L158.8 11.6 L160.0 8.3 L161.2 5.8 L162.5 4.4 L163.8 4.0 L165.0 4.8 L166.2 6.7 L167.5 9.6 L168.8 13.2 L170.0 17.4 L171.2 21.9 L172.5 26.4 L173.8 30.6 L175.0 34.3 L176.2 37.2 L177.5 39.1 L178.8 40.0 L180.0 39.7 L181.2 38.3 L182.5 35.8 L183.8 32.5 L185.0 28.6 L186.2 24.2 L187.5 19.7 L188.8 15.3 L190.0 11.3 L191.2 8.0 L192.5 5.6 L193.8 4.3 L195.0 4.0 L196.2 4.9 L197.5 6.9 L198.8 9.9 L200.0 13.5 L201.2 17.8 L202.5 22.3 L203.8 26.8 L205.0 30.9 L206.2 34.6 L207.5 37.4 L208.8 39.2 L210.0 40.0 L211.2 39.6 L212.5 38.1 L213.8 35.6 L215.0 32.2 L216.2 28.2 L217.5 23.8 L218.8 19.3 L220.0 14.9 L221.2 11.0 L222.5 7.8 L223.8 5.5 L225.0 4.2 L226.2 4.1 L227.5 5.1 L228.8 7.1 L230.0 10.1 L231.2 13.9 L232.5 18.2 L233.8 22.7 L235.0 27.1 L236.2 31.3 L237.5 34.8 L238.8 37.6 L240.0 39.3 L241.2 40.0 L242.5 39.5 L243.8 37.9 L245.0 35.3 L246.2 31.9 L247.5 27.8 L248.8 23.4 L250.0 18.9"/></svg>
+          <span class="num">57.8</span><span class="unit">Hz</span>
+        </div>
+        <div class="row">
+          <span class="hlab">T2</span>
+          <svg class="wave" viewBox="0 0 250 44" width="250" height="44" aria-hidden="true"><path d="M0.0 22.0 L1.2 18.0 L2.5 14.2 L3.8 10.8 L5.0 8.0 L6.2 5.8 L7.5 4.5 L8.8 4.0 L10.0 4.4 L11.2 5.7 L12.5 7.8 L13.8 10.6 L15.0 14.0 L16.2 17.8 L17.5 21.7 L18.8 25.7 L20.0 29.6 L21.2 33.0 L22.5 35.9 L23.8 38.1 L25.0 39.5 L26.2 40.0 L27.5 39.6 L28.8 38.4 L30.0 36.3 L31.2 33.6 L32.5 30.2 L33.8 26.5 L35.0 22.5 L36.2 18.5 L37.5 14.7 L38.8 11.2 L40.0 8.3 L41.2 6.0 L42.5 4.6 L43.8 4.0 L45.0 4.3 L46.2 5.5 L47.5 7.5 L48.8 10.2 L50.0 13.5 L51.2 17.3 L52.5 21.2 L53.8 25.2 L55.0 29.1 L56.2 32.6 L57.5 35.5 L58.8 37.8 L60.0 39.3 L61.2 40.0 L62.5 39.7 L63.8 38.6 L65.0 36.6 L66.2 34.0 L67.5 30.7 L68.8 27.0 L70.0 23.0 L71.2 19.0 L72.5 15.1 L73.8 11.6 L75.0 8.6 L76.2 6.3 L77.5 4.7 L78.8 4.0 L80.0 4.2 L81.2 5.3 L82.5 7.2 L83.8 9.9 L85.0 13.1 L86.2 16.8 L87.5 20.7 L88.8 24.8 L90.0 28.6 L91.2 32.2 L92.5 35.2 L93.8 37.6 L95.0 39.2 L96.2 39.9 L97.5 39.8 L98.8 38.8 L100.0 36.9 L101.2 34.3 L102.5 31.1 L103.8 27.4 L105.0 23.5 L106.2 19.5 L107.5 15.6 L108.8 12.0 L110.0 9.0 L111.2 6.5 L112.5 4.9 L113.8 4.1 L115.0 4.2 L116.2 5.1 L117.5 6.9 L118.8 9.5 L120.0 12.7 L121.2 16.3 L122.5 20.2 L123.8 24.3 L125.0 28.2 L126.2 31.8 L127.5 34.9 L128.8 37.3 L130.0 39.0 L131.2 39.9 L132.5 39.9 L133.8 39.0 L135.0 37.2 L136.2 34.7 L137.5 31.5 L138.8 27.9 L140.0 24.0 L141.2 20.0 L142.5 16.1 L143.8 12.5 L145.0 9.3 L146.2 6.8 L147.5 5.0 L148.8 4.1 L150.0 4.1 L151.2 5.0 L152.5 6.7 L153.8 9.1 L155.0 12.2 L156.2 15.8 L157.5 19.7 L158.8 23.8 L160.0 27.7 L161.2 31.3 L162.5 34.5 L163.8 37.1 L165.0 38.9 L166.2 39.8 L167.5 39.9 L168.8 39.1 L170.0 37.5 L171.2 35.0 L172.5 32.0 L173.8 28.4 L175.0 24.5 L176.2 20.5 L177.5 16.6 L178.8 12.9 L180.0 9.7 L181.2 7.1 L182.5 5.2 L183.8 4.2 L185.0 4.1 L186.2 4.8 L187.5 6.4 L188.8 8.8 L190.0 11.8 L191.2 15.4 L192.5 19.2 L193.8 23.3 L195.0 27.2 L196.2 30.9 L197.5 34.1 L198.8 36.8 L200.0 38.7 L201.2 39.8 L202.5 40.0 L203.8 39.3 L205.0 37.7 L206.2 35.4 L207.5 32.4 L208.8 28.9 L210.0 25.0 L211.2 21.0 L212.5 17.0 L213.8 13.3 L215.0 10.0 L216.2 7.4 L217.5 5.4 L218.8 4.3 L220.0 4.0 L221.2 4.7 L222.5 6.2 L223.8 8.5 L225.0 11.4 L226.2 14.9 L227.5 18.8 L228.8 22.8 L230.0 26.7 L231.2 30.5 L232.5 33.8 L233.8 36.5 L235.0 38.5 L236.2 39.7 L237.5 40.0 L238.8 39.4 L240.0 38.0 L241.2 35.7 L242.5 32.8 L243.8 29.3 L245.0 25.5 L246.2 21.5 L247.5 17.5 L248.8 13.8 L250.0 10.4"/></svg>
+          <span class="num">51.2</span><span class="unit">Hz</span>
+        </div>
+        <div class="row">
+          <span class="hlab">T3</span>
+          <svg class="wave" viewBox="0 0 250 44" width="250" height="44" aria-hidden="true"><path d="M0.0 22.0 L1.2 17.4 L2.5 13.1 L3.8 9.4 L5.0 6.5 L6.2 4.7 L7.5 4.0 L8.8 4.5 L10.0 6.3 L11.2 9.0 L12.5 12.7 L13.8 16.9 L15.0 21.5 L16.2 26.2 L17.5 30.5 L18.8 34.3 L20.0 37.3 L21.2 39.2 L22.5 40.0 L23.8 39.6 L25.0 38.0 L26.2 35.3 L27.5 31.7 L28.8 27.5 L30.0 22.9 L31.2 18.3 L32.5 13.9 L33.8 10.0 L35.0 7.0 L36.2 4.9 L37.5 4.0 L38.8 4.3 L40.0 5.8 L41.2 8.4 L42.5 11.9 L43.8 16.0 L45.0 20.6 L46.2 25.2 L47.5 29.7 L48.8 33.6 L50.0 36.7 L51.2 38.9 L52.5 39.9 L53.8 39.7 L55.0 38.4 L56.2 35.9 L57.5 32.5 L58.8 28.4 L60.0 23.9 L61.2 19.2 L62.5 14.8 L63.8 10.8 L65.0 7.5 L66.2 5.3 L67.5 4.1 L68.8 4.2 L70.0 5.4 L71.2 7.8 L72.5 11.1 L73.8 15.1 L75.0 19.7 L76.2 24.3 L77.5 28.8 L78.8 32.9 L80.0 36.2 L81.2 38.6 L82.5 39.8 L83.8 39.9 L85.0 38.7 L86.2 36.5 L87.5 33.3 L88.8 29.3 L90.0 24.8 L91.2 20.2 L92.5 15.6 L93.8 11.5 L95.0 8.1 L96.2 5.6 L97.5 4.3 L98.8 4.1 L100.0 5.1 L101.2 7.2 L102.5 10.4 L103.8 14.3 L105.0 18.7 L106.2 23.4 L107.5 27.9 L108.8 32.1 L110.0 35.6 L111.2 38.2 L112.5 39.7 L113.8 40.0 L115.0 39.1 L116.2 37.0 L117.5 34.0 L118.8 30.1 L120.0 25.7 L121.2 21.1 L122.5 16.5 L123.8 12.3 L125.0 8.7 L126.2 6.1 L127.5 4.4 L128.8 4.0 L130.0 4.8 L131.2 6.7 L132.5 9.7 L133.8 13.4 L135.0 17.8 L136.2 22.4 L137.5 27.0 L138.8 31.3 L140.0 34.9 L141.2 37.7 L142.5 39.4 L143.8 40.0 L145.0 39.3 L146.2 37.5 L147.5 34.7 L148.8 31.0 L150.0 26.7 L151.2 22.0 L152.5 17.4 L153.8 13.1 L155.0 9.4 L156.2 6.5 L157.5 4.7 L158.8 4.0 L160.0 4.5 L161.2 6.2 L162.5 9.0 L163.8 12.6 L165.0 16.9 L166.2 21.5 L167.5 26.1 L168.8 30.5 L170.0 34.3 L171.2 37.2 L172.5 39.2 L173.8 40.0 L175.0 39.6 L176.2 38.0 L177.5 35.3 L178.8 31.8 L180.0 27.6 L181.2 23.0 L182.5 18.3 L183.8 13.9 L185.0 10.1 L186.2 7.0 L187.5 5.0 L188.8 4.0 L190.0 4.3 L191.2 5.8 L192.5 8.4 L193.8 11.8 L195.0 16.0 L196.2 20.5 L197.5 25.2 L198.8 29.6 L200.0 33.6 L201.2 36.7 L202.5 38.9 L203.8 39.9 L205.0 39.8 L206.2 38.4 L207.5 35.9 L208.8 32.5 L210.0 28.5 L211.2 23.9 L212.5 19.3 L213.8 14.8 L215.0 10.8 L216.2 7.6 L217.5 5.3 L218.8 4.1 L220.0 4.2 L221.2 5.4 L222.5 7.8 L223.8 11.1 L225.0 15.1 L226.2 19.6 L227.5 24.3 L228.8 28.8 L230.0 32.8 L231.2 36.2 L232.5 38.5 L233.8 39.8 L235.0 39.9 L236.2 38.8 L237.5 36.5 L238.8 33.3 L240.0 29.3 L241.2 24.9 L242.5 20.2 L243.8 15.7 L245.0 11.5 L246.2 8.1 L247.5 5.7 L248.8 4.3 L250.0 4.1"/></svg>
+          <span class="num">59.5</span><span class="unit">Hz</span>
+        </div>
+      <div class="slipnote">stock shaper: mzv 54.0 / 47.5 Hz · input_shaper.py:13-23</div>
+    </div>
   </div>
   <div class="foot">
-    <span><b>68 tests</b> · contract-tested against <code>u1-klipper</code> · GPL-3.0</span>
-    <span>example values shown · measure your own heads</span>
+    <span><b>68 tests</b> · real firmware InputShaper class · contract-tested against u1-klipper · GPL-3.0</span>
+    <span>waveforms drawn to scale · same 250 px window</span>
   </div>
 </div></body></html>
