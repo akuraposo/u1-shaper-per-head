@@ -352,6 +352,16 @@ class HeadShaperTests(unittest.TestCase):
         h.run('RELOAD_HEAD_SHAPER')
         self.assertEqual(h.ish.live(), {'x': ('zvd', 55.0), 'y': ('zvd', 48.0)})
 
+    def test_set_head_shaper_in_dry_run_does_not_write(self):
+        with open(self.path, encoding='utf-8') as fh:
+            before = json.load(fh)
+        h = Harness(self.path, values={'dry_run': True})
+        h.run('SET_HEAD_SHAPER', HEAD=1, SHAPER_FREQ=58.0)
+        with open(self.path, encoding='utf-8') as fh:
+            after = json.load(fh)
+        self.assertEqual(before, after)
+        self.assertNotIn(1, h.module.heads)
+
     def test_dry_run_changes_nothing(self):
         h = Harness(self.path, values={'dry_run': True})
         h.activate(2)

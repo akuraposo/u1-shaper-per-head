@@ -360,6 +360,9 @@ class HeadShaper:
                     axis, {'type': shaper_type, 'freq': freq, 'damping_ratio': damping})
             except ValueError as exc:
                 raise gcmd.error(str(exc))
+        if self.dry_run:
+            gcmd.respond_info('u1_head_shaper: dry_run, would store T%d: %s' % (head, entry))
+            return
         self.heads[head] = entry
         self._save_heads()
         gcmd.respond_info('u1_head_shaper: stored T%d: %s' % (head, entry))

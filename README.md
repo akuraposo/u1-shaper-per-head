@@ -9,7 +9,7 @@ automatically on every tool change.
 - **Module:** `u1_head_shaper.py` - a Klipper extra for `Snapmaker/u1-klipper`
 - **Measurement without an accelerometer:** `tools/ringing_tower.py` (4-tower test print) + `tools/ringing_analyzer.py` (photo -> Hz)
 - **Numbers:** `tools/residual_table.py` (what the stock shaper leaves on a detuned head), `tools/mass_sensitivity.py` (how much a mass change moves the resonance)
-- **Tests:** 66, stdlib only, no printer needed: `python3 -m unittest discover -s tests`
+- **Tests:** 67, stdlib only, no printer needed: `python3 -m unittest discover -s tests`
 
 ---
 
@@ -98,7 +98,7 @@ measured numbers.
 of filament per head (4.284 g total), Z 0.2-40.0 mm in 200 layers,
 ~6.2 min of motion.
 
-**Tests** - `python3 -m unittest discover -s tests`: **66 tests, OK**. 22 module
+**Tests** - `python3 -m unittest discover -s tests`: **67 tests, OK**. 23 module
 tests on a fake printer, **7 tests that drive the real `InputShaper` class from
 `firmware_refs/input_shaper.py`** (stub FFI, fake stepper), 5 contract tests, 4
 Klipper API-signature tests, 28 tool tests (3 residual, 11 tower, 9 analyzer,

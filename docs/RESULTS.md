@@ -151,11 +151,11 @@ blur moves the estimate by less than 0.1%.
 
 ## 7. Test suite
 
-`python3 -m unittest discover -s tests` -> **66 tests, OK**
+`python3 -m unittest discover -s tests` -> **67 tests, OK**
 
 | Class | Tests | What |
 |---|---|---|
-| `HeadShaperTests` | 22 | module vs a fake printer that mirrors the firmware API |
+| `HeadShaperTests` | 23 | module vs a fake printer that mirrors the firmware API |
 | `FirmwareContractTests` | 5 | vendored `u1-klipper` source: single global shaper, persisting `SET_INPUT_SHAPER`, attributes, event, AST check |
 | `ApiSignatureTests` | 4 | the Klipper API signatures the module calls (`register_command(desc=)`, `lookup_object(default)`, `get/int/float/boolean`, `klippy:ready`, `extruder:activate_extruder`) against `firmware_refs/api_contract.txt` |
 | `RealClassTests` | 7 | the real `InputShaper` class with a stub FFI and fake stepper |
