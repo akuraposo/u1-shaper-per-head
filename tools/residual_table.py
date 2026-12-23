@@ -67,7 +67,7 @@ def build(freqs):
     for f in freqs:
         stock = max(response_for(STOCK_X[0], STOCK_X[1], STOCK_X[2], f),
                     response_for(STOCK_Y[0], STOCK_Y[1], STOCK_Y[2], f))
-        tuned = max(response_for('mzv', f, 0.1, f), response_for('mzv', f, 0.1, f))
+        tuned = response_for('mzv', f, 0.1, f)
         ei = max(response_for('ei', STOCK_X[1], STOCK_X[2], f),
                  response_for('ei', STOCK_Y[1], STOCK_Y[2], f))
         ei2 = max(response_for('2hump_ei', STOCK_X[1], STOCK_X[2], f),
@@ -91,6 +91,9 @@ def main(argv=None):
     ap.add_argument('--json', action='store_true')
     args = ap.parse_args(argv)
     freqs = [float(x) for x in args.freqs.split(',') if x.strip()]
+    if not freqs:
+        print('error: --freqs needs at least one frequency (e.g. 44,46,54)', file=sys.stderr)
+        return 2
     rows = build(freqs)
     if args.json:
         print(json.dumps(rows, indent=2))

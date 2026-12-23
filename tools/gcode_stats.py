@@ -5,6 +5,7 @@ Checks the ringing tower (or any simple G-code) without a printer:
 
   * extruding moves inside a tower footprint (extrusion outside = misplaced wall)
   * filament per toolhead: mm of filament, grams at a chosen density
+  * both extrusion modes: relative (M83, what the tower uses) and absolute (M82)
   * Z range and number of layers per tower
   * motion time at the F values in the file (accel ignored - lower bound)
 
@@ -33,6 +34,8 @@ def simulate(text, filament_d=FILAMENT_D, density=PLA_DENSITY):
     x = y = z = 0.0
     feed = 3000.0
     active = 0
+    absolute_e = False
+    last_e = {}
     motion_s = 0.0
     moves = ext_moves = 0
     outside = 0
@@ -50,12 +53,27 @@ def simulate(text, filament_d=FILAMENT_D, density=PLA_DENSITY):
         parts = line.split()
         cmd = parts[0].upper()
         rest = ' '.join(parts[1:])
+        if cmd == 'M82':
+            absolute_e = True
+            continue
+        if cmd == 'M83':
+            absolute_e = False
+            continue
         if re.fullmatch(r'T\d+', cmd):
             active = int(cmd[1:])
             continue
         if cmd not in ('G0', 'G1'):
             continue
         w = dict((k, float(v)) for k, v in _WORD.findall(rest))
+        e_raw = w.get('E')
+        if e_raw is None:
+            de = 0.0
+        elif absolute_e:
+            # M82: E is an absolute position per extruder, so extrusion is the delta
+            de = e_raw - last_e.get(active, 0.0)
+            last_e[active] = e_raw
+        else:
+            de = e_raw
         nx, ny, nz = w.get('X', x), w.get('Y', y), w.get('Z', z)
         if 'F' in w:
             feed = w['F']
@@ -63,9 +81,9 @@ def simulate(text, filament_d=FILAMENT_D, density=PLA_DENSITY):
         if length > 0 and feed > 0:
             motion_s += length / (feed / 60.0)
         moves += 1
-        if w.get('E', 0.0) > 0:
+        if de > 0:
             ext_moves += 1
-            per_head_e[active] = per_head_e.get(active, 0.0) + w['E']
+            per_head_e[active] = per_head_e.get(active, 0.0) + de
             zmin[active] = min(zmin.get(active, nz), nz)
             zmax[active] = max(zmax.get(active, nz), nz)
             layers.setdefault(active, set()).add(round(nz, 3))

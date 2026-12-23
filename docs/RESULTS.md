@@ -127,6 +127,10 @@ moves: 4010 (3200 extruding), extrusions outside the tower footprint: 0
 total: 4.284 g, motion time ~369.6 s (6.16 min, acceleration ignored)
 ```
 
+The simulator reads both extrusion modes: relative (`M83`, what the tower file
+uses) and absolute (`M82`, a sliced file), where each head's extrusion is the
+delta of its own E position.
+
 ## 6. Photo analyzer accuracy (synthetic ringing photos)
 
 `python3 tools/analyzer_accuracy.py` - ripple of known frequency drawn at
@@ -171,19 +175,19 @@ the same numbers on `docs/synth_54hz.png`: 54.1 Hz (54.09 before rounding),
 
 ## 7. Test suite
 
-`python3 -m unittest discover -s tests` -> **81 tests, OK**
+`python3 -m unittest discover -s tests` -> **85 tests, OK**
 
 | Class | Tests | What |
 |---|---|---|
-| `HeadShaperTests` | 29 | module vs a fake printer that mirrors the firmware API |
+| `HeadShaperTests` | 31 | module vs a fake printer that mirrors the firmware API |
 | `FirmwareContractTests` | 5 | vendored `u1-klipper` source: single global shaper, persisting `SET_INPUT_SHAPER`, attributes, event, AST check |
 | `ApiSignatureTests` | 4 | the Klipper API signatures the module calls (`register_command(desc=)`, `lookup_object(default)`, `get/int/float/boolean`, `klippy:ready`, `extruder:activate_extruder`) against `firmware_refs/api_contract.txt` |
 | `RealClassTests` | 7 | the real `InputShaper` class with a stub FFI and fake stepper |
 | `RingingTowerTests` | 15 | generator, envelope, accel, feedrate, Z-lift, collision |
 | `AnalyzerTests` | 12 | round trip, noise-only unreliable, scale, blur, stock-frequency note, CLI unreliable gets no recommendation, clean CLI errors |
-| `ResidualTests` | 3 | residual math |
+| `ResidualTests` | 4 | residual math, empty --freqs |
 | `MassSensitivityTests` | 3 | mass -> frequency table |
-| `GcodeStatsTests` | 2 | filament/grams/layers/outside-footprint simulation |
+| `GcodeStatsTests` | 3 | filament/grams/layers/outside-footprint simulation, M82 absolute E |
 | `EndToEndTests` | 1 | `tools/e2e_local.py`: tower -> photos -> analyzer -> SET_HEAD_SHAPER -> real InputShaper class |
 
 ## 8. Local end-to-end run

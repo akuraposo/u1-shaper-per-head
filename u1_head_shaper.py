@@ -45,6 +45,7 @@ import tempfile
 AXES = ('x', 'y')
 SHAPER_TYPES = ('zv', 'mzv', 'zvd', 'ei', '2hump_ei', '3hump_ei')
 FREQ_MAX = 400.0
+HEAD_MAX_INDEX = 3  # the U1 has four toolheads, T0..T3
 # U1 extended firmware path (docs/data_persistence.md in the paxx12 repo);
 # override with `json_path` in [u1_head_shaper] when the tree is elsewhere.
 DEFAULT_JSON_PATH = '/home/lava/printer_data/config/shaper_per_head.json'
@@ -99,6 +100,8 @@ def load_file(path):
             idx = int(key)
             if idx < 0:
                 raise ValueError('negative head index')
+            if idx > HEAD_MAX_INDEX:
+                raise ValueError('head index %d is outside 0..%d' % (idx, HEAD_MAX_INDEX))
         except (TypeError, ValueError):
             logging.warning('u1_head_shaper: ignoring head key %r', key)
             continue
@@ -208,7 +211,7 @@ class HeadShaper:
         return out
 
     # ---- applying --------------------------------------------------------
-    def _apply_target(self, target, reason):
+    def _apply_target(self, target, reason, revert_on_error=True):
         """Push target ({'x': entry, 'y': entry}) into the live input_shaper.
 
         Updates the shaper objects and calls _update_input_shaping() only.
@@ -233,8 +236,8 @@ class HeadShaper:
         try:
             ish._update_input_shaping()
         except Exception:
-            logging.exception('u1_head_shaper: shaper update failed (%s), restoring stock shaper', reason)
-            if self.global_params is not None:
+            logging.exception('u1_head_shaper: shaper update failed (%s)', reason)
+            if revert_on_error and self.global_params is not None:
                 self._restore_global(reason + ': revert')
             return False
         logging.info('u1_head_shaper: applied %s (%s)', target, reason)
@@ -243,7 +246,7 @@ class HeadShaper:
     def _restore_global(self, reason):
         if self.global_params is None:
             return False
-        ok = self._apply_target(self.global_params, reason)
+        ok = self._apply_target(self.global_params, reason, revert_on_error=False)
         if ok:
             self.applied = None
         return ok
@@ -351,9 +354,9 @@ class HeadShaper:
                                 'SET_HEAD_SHAPER HEAD=0 SHAPER_FREQ=58.4 [SHAPER_TYPE=mzv] '
                                 '[DAMPING_RATIO=0.1] [SHAPER_FREQ_X=.. SHAPER_FREQ_Y=..]')
     def cmd_SET_HEAD_SHAPER(self, gcmd):
-        head = gcmd.get_int('HEAD', None, minval=0, maxval=3)
+        head = gcmd.get_int('HEAD', None, minval=0, maxval=HEAD_MAX_INDEX)
         if head is None:
-            raise gcmd.error('SET_HEAD_SHAPER needs HEAD=0..3')
+            raise gcmd.error('SET_HEAD_SHAPER needs HEAD=0..%d' % HEAD_MAX_INDEX)
         base_type = gcmd.get('SHAPER_TYPE', None)
         base_freq = gcmd.get_float('SHAPER_FREQ', None, minval=0., maxval=FREQ_MAX)
         base_damp = gcmd.get_float('DAMPING_RATIO', None, minval=0., maxval=0.99)

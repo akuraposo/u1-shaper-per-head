@@ -32,6 +32,15 @@ class ResidualTests(unittest.TestCase):
         self.assertAlmostEqual(r60, 0.071, delta=0.005)
         self.assertAlmostEqual(r44, 0.174, delta=0.005)
 
+    def test_cli_rejects_an_empty_frequency_list(self):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            rc = residual_table.main(['--freqs', ''])
+        self.assertEqual(rc, 2)
+        self.assertIn('--freqs', buf.getvalue())
+
     def test_table_rows_are_consistent(self):
         rows = residual_table.build([44.0, 54.0, 64.0])
         self.assertEqual(len(rows), 3)
@@ -255,6 +264,13 @@ class GcodeStatsTests(unittest.TestCase):
             self.assertAlmostEqual(h['grams'], 1.071, delta=0.005)
         self.assertAlmostEqual(stats['total_grams'], 4.285, delta=0.02)
         self.assertGreater(stats['motion_time_s'], 300)
+
+    def test_absolute_extrusion_mode_is_handled(self):
+        text = ('M82\nT0\nG1 X10 Y10 F1200\n'
+                'G1 X30 Y10 E5 F1200\nG1 X50 Y10 E10 F1200\n')
+        stats = gcode_stats.simulate(text)
+        self.assertEqual(stats['extruding_moves'], 2)
+        self.assertAlmostEqual(stats['heads'][0]['filament_mm'], 10.0, delta=1e-6)
 
     def test_flags_extrusion_outside_footprint(self):
         bad = ringing_tower.generate().replace('G1 X42.000 Y40.000 E0.44901 F7200',

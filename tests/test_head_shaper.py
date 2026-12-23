@@ -305,6 +305,14 @@ class HeadShaperTests(unittest.TestCase):
         self.assertEqual(h.ish.live(), {'x': ('mzv', 54.0), 'y': ('mzv', 47.5)})
         self.assertIsNone(h.module.applied)
 
+    def test_failed_revert_does_not_recurse(self):
+        h = Harness(self.path)
+        def always_fail():
+            raise FakeGcodeError('Failed unconditionally')
+        h.ish._update_input_shaping = always_fail
+        h.activate(3)  # must not hit RecursionError when revert also fails
+        self.assertIsNone(h.module.applied)
+
     # ---- commands --------------------------------------------------------
     def test_get_head_shaper_reports(self):
         h = Harness(self.path)
@@ -353,6 +361,12 @@ class HeadShaperTests(unittest.TestCase):
         with open(self.path, encoding='utf-8') as fh:
             after = json.load(fh)
         self.assertEqual(after, before)
+
+    def test_head_index_above_three_is_ignored(self):
+        write_heads(self.path, {'7': {'x': {'type': 'mzv', 'freq': 55.0},
+                                      'y': {'type': 'mzv', 'freq': 48.0}}})
+        h = Harness(self.path)
+        self.assertEqual(h.module.heads, {})
 
     def test_zero_freq_entry_in_json_is_ignored(self):
         write_heads(self.path, {'0': {'x': {'type': 'mzv', 'freq': 0.0},

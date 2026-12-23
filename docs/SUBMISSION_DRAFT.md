@@ -17,7 +17,7 @@ being publicly displayed for review and showcase on the Forum.
 - **Project Category:** Software
 - **Project Summary:** see below (192 words)
 - **Open Source Status:** Open Source
-- **License:** GPL-3.0-or-later (Klipper extra; `firmware_refs/` vendored from Snapmaker/u1-klipper, GPL-3.0)
+- **Please specify the open source license used by this project:** GPL-3.0-or-later (Klipper extra; `firmware_refs/` vendored from Snapmaker/u1-klipper, GPL-3.0)
 - **Cash Fund or U1 Hardware Sponsorship:** U1 Hardware Sponsorship
 - **Originality:** Original New Idea
 - **If based on an existing project - your independent contribution:** Not
@@ -41,7 +41,7 @@ measure without an accelerometer it ships a four-tower ringing test G-code for
 T0..T3 and a stdlib photo analyzer (CLI + no-upload browser page) that turns a tower wall into Hz. Using
 Klipper's own shaper math, a head at 46 Hz keeps 13.5% of its vibration under
 the stock shaper and 0.0% under its own; the analyzer recovers synthetic
-frequencies within 0.34%. 81 offline tests include the real firmware InputShaper
+frequencies within 0.34%. 85 offline tests include the real firmware InputShaper
 class and contract tests against the u1-klipper source. Not yet run on a U1 - the sponsorship is for that.
 
 ### Reply to this topic (showcase comment)
@@ -71,10 +71,10 @@ Text for the reply:
 >   (PNG/PGM/PPM reader, autocorrelation, parabolic refinement, `--json`).
 > - `tools/residual_table.py` - what the stock shaper leaves on a detuned head,
 >   computed with the firmware's own `shaper_defs.py` and `_estimate_shaper`.
-> - `tests/` - 81 tests: 29 module tests on a fake printer, 7 that drive the
+> - `tests/` - 85 tests: 31 module tests on a fake printer, 7 that drive the
 >   real `InputShaper` class from `firmware_refs/input_shaper.py` through a stub
 >   FFI, 5 contract tests against the u1-klipper source, 4 Klipper
->   API-signature tests, 35 tool tests and 1 end-to-end run.
+>   API-signature tests, 37 tool tests and 1 end-to-end run.
 > - `tools/e2e_local.py` - the whole workflow offline: tower -> synthetic photos
 >   -> analyzer -> SET_HEAD_SHAPER -> real InputShaper class through T0..T3.
 > - `tools/gcode_stats.py` - simulates the tower file: 1.071 g per head, 4.284 g
