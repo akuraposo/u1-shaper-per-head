@@ -16,7 +16,7 @@ being publicly displayed for review and showcase on the Forum.
 - **Project cover:** `docs/cover.png` (1600 x 900)
 - **Project Category:** Software
 - **Project Summary:** see below (198 words)
-- **How is the project meaningfully connected to SnapMaker U1?** see below (444 words)
+- **How is the project meaningfully connected to SnapMaker U1?** see below (443 words)
 - **Open Source Status:** Open Source
 - **Please specify the open source license used by this project:** GPL-3.0-or-later (Klipper extra; `firmware_refs/` vendored from Snapmaker/u1-klipper, GPL-3.0)
 - **Cash Fund or U1 Hardware Sponsorship:** U1 Hardware Sponsorship
@@ -36,7 +36,7 @@ being publicly displayed for review and showcase on the Forum.
 U1 ShaperPerHead is a Klipper extra giving each of the U1's four toolheads its own input shaper. It needs the U1's open-source Klipper firmware over SSH (for example the paxx12 extended firmware); stock firmware has no way in. By default it keeps one shaper for all four: klippy/extras/input_shaper.py stores a single axis_x/axis_y pair in input_shaper.json (default mzv 54.0 / 47.5 Hz) and applies it to every head, though each toolhead is its own assembly. A T0..T3 macro cannot do this: SET_INPUT_SHAPER rewrites the global input_shaper.json on every call. The extra hooks the firmware's extruder:activate_extruder event, applies the active head's shaper directly without persisting anything, and keeps the stock shaper for heads without an entry. To measure without an accelerometer it ships a four-tower ringing test G-code and a stdlib photo analyzer (CLI and a browser page that uploads nothing) that turns a tower-wall photo into Hz. With Klipper's own shaper math a head at 46 Hz keeps 13.5% of its vibration under the stock shaper, 0.0% under its own. The analyzer recovers synthetic frequencies within 0.29%. 134 offline tests include the real firmware InputShaper class. It has not run on a U1 yet; the sponsorship is for that.
 
 
-### How is the project meaningfully connected to SnapMaker U1? (444 words)
+### How is the project meaningfully connected to SnapMaker U1? (443 words)
 
 This exists because of the U1: a four-toolhead Klipper printer whose firmware keeps exactly one input shaper for all four heads. klippy/extras/input_shaper.py stores a single axis_x and axis_y pair in input_shaper.json (default mzv 54.0 / 47.5 Hz), and SET_INPUT_SHAPER writes that file on every call (input_shaper.py:223). On a single-extruder printer one shaper is enough. On the U1 the head is a removable assembly with its own nozzle, heater, thermistor, fan and screws, so the resonance belongs to the head that is mounted, and one stored pair cannot describe four of them.
 
