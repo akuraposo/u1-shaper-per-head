@@ -74,14 +74,17 @@ def simulate(text, filament_d=FILAMENT_D, density=PLA_DENSITY):
             absolute_e = False
             continue
         if cmd == 'G90':
-            relative_xyz = False
+            # Klipper's G90 sets absolute coordinates AND absolute extrusion
+            relative_xyz, absolute_e = False, True
             continue
         if cmd == 'G91':
-            relative_xyz = True
+            relative_xyz, absolute_e = True, False
             continue
         if cmd == 'G92':
             w = dict((k, float(v)) for k, v in _WORD.findall(rest))
             x, y, z = w.get('X', x), w.get('Y', y), w.get('Z', z)
+            if 'E' in w:
+                last_e[active] = w['E']   # absolute-E position is now this value
             continue
         if re.fullmatch(r'T\d+', cmd):
             active = int(cmd[1:])
@@ -97,7 +100,10 @@ def simulate(text, filament_d=FILAMENT_D, density=PLA_DENSITY):
             de = e_raw - last_e.get(active, 0.0)
             last_e[active] = e_raw
         else:
+            # M83 / G91: E is a delta, but the E position still moves (G90 E<n>
+            # after a relative move continues from there, as in Klipper)
             de = e_raw
+            last_e[active] = last_e.get(active, 0.0) + e_raw
         if relative_xyz:
             nx, ny, nz = x + w.get('X', 0.0), y + w.get('Y', 0.0), z + w.get('Z', 0.0)
         else:

@@ -32,7 +32,7 @@ being publicly displayed for review and showcase on the Forum.
 
 ### Project Summary (198 words)
 
-U1 ShaperPerHead needs the U1's open-source Klipper firmware over SSH (e.g. the paxx12 extended firmware); stock firmware gives no way in. On that firmware each of the U1's four toolheads gets its own input shaper. The stock setup keeps one shaper for all four: klippy/extras/input_shaper.py stores a single axis_x/axis_y pair in input_shaper.json (default mzv 54.0 / 47.5 Hz) and applies it to every head, although each toolhead is its own assembly. A T0..T3 macro cannot fix it, because SET_INPUT_SHAPER rewrites the global input_shaper.json on every call. This Klipper extra stores one shaper per toolhead, hooks the firmware's extruder:activate_extruder event, applies the active head's shaper directly (never persisting), and keeps the stock shaper for heads without an entry. To measure without an accelerometer it ships a four-tower ringing test G-code and a stdlib photo analyzer (CLI + no-upload browser page) that turns a tower wall into Hz. With Klipper's own shaper math a head at 46 Hz keeps 13.5% of its vibration under the stock shaper and 0.0% under its own; the analyzer recovers synthetic frequencies within 0.29%; 122 offline tests include the real firmware InputShaper class. Not yet run on a U1 - the sponsorship is for that.
+U1 ShaperPerHead needs the U1's open-source Klipper firmware over SSH (e.g. the paxx12 extended firmware); stock firmware gives no way in. On that firmware each of the U1's four toolheads gets its own input shaper. The stock setup keeps one shaper for all four: klippy/extras/input_shaper.py stores a single axis_x/axis_y pair in input_shaper.json (default mzv 54.0 / 47.5 Hz) and applies it to every head, although each toolhead is its own assembly. A T0..T3 macro cannot fix it, because SET_INPUT_SHAPER rewrites the global input_shaper.json on every call. This Klipper extra stores one shaper per toolhead, hooks the firmware's extruder:activate_extruder event, applies the active head's shaper directly (never persisting), and keeps the stock shaper for heads without an entry. To measure without an accelerometer it ships a four-tower ringing test G-code and a stdlib photo analyzer (CLI + no-upload browser page) that turns a tower wall into Hz. With Klipper's own shaper math a head at 46 Hz keeps 13.5% of its vibration under the stock shaper and 0.0% under its own; the analyzer recovers synthetic frequencies within 0.29%; 134 offline tests include the real firmware InputShaper class. Not yet run on a U1 - the sponsorship is for that.
 
 ### Reply to this topic (showcase comment)
 
@@ -63,10 +63,10 @@ Text for the reply:
 >   (PNG/PGM/PPM reader, autocorrelation, parabolic refinement, `--json`).
 > - `tools/residual_table.py` - what the stock shaper leaves on a detuned head,
 >   computed with the firmware's own `shaper_defs.py` and `_estimate_shaper`.
-> - `tests/` - 122 tests: 45 module tests on a fake printer, 8 that drive the
+> - `tests/` - 134 tests: 48 module tests on a fake printer, 8 that drive the
 >   real `InputShaper` class from `firmware_refs/input_shaper.py` through a stub
 >   FFI, 5 contract tests against the u1-klipper source, 4 Klipper
->   API-signature tests, 59 tool tests and 1 end-to-end run.
+>   API-signature tests, 68 tool tests and 1 end-to-end run.
 > - `tools/firmware_sync.py` - compares the vendored firmware files and the
 >   cited line numbers with the printer's own tree (`--dir /home/lava/klipper`)
 >   or GitHub main (`--fetch`); `tools/field_scan.py` re-runs the forum field

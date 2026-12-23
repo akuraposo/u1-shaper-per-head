@@ -70,11 +70,13 @@ def main(argv=None):
         topics = topics[:args.limit]
     hits = []
     scanned = 0
+    failed = 0
     for i, t in enumerate(topics, 1):
         try:
             d = get_json('%s/t/%d.json' % (BASE, t['id']))
             first = strip_html(d['post_stream']['posts'][0]['cooked']).lower()
         except Exception as exc:
+            failed += 1
             print('  (skip %s: %s)' % (t.get('title', t['id']), exc), file=sys.stderr)
             continue
         scanned += 1
@@ -85,8 +87,15 @@ def main(argv=None):
             print('  ... %d/%d' % (i, len(topics)), file=sys.stderr)
         time.sleep(0.15)
     per_term = {term: sum(1 for h in hits if term in h['terms']) for term in TERMS}
-    result = {'scanned': scanned, 'hits': len(hits), 'terms': TERMS,
-              'per_term': per_term, 'matches': hits}
+    result = {'topics': len(topics), 'scanned': scanned, 'failed': failed, 'hits': len(hits),
+              'terms': TERMS, 'per_term': per_term, 'matches': hits}
+    if scanned == 0:
+        print('error: no topic could be read (%d failed) - not a zero result' % failed,
+              file=sys.stderr)
+        return 2
+    if failed:
+        print('warning: %d of %d topics could not be read - the counts are partial'
+              % (failed, len(topics)), file=sys.stderr)
     print('%d topics scanned, %d mention any of %s  %s'
           % (scanned, len(hits), ', '.join(TERMS), per_term))
     for h in hits[:20]:

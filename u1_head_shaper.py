@@ -54,7 +54,7 @@ DEFAULT_JSON_PATH = '/home/lava/printer_data/config/shaper_per_head.json'
 def _as_float(value, axis, what):
     """float() that refuses bools and non-numbers with a readable message."""
     if isinstance(value, bool):
-        raise ValueError('axis %s: %s %r is a bool, not a frequency' % (axis, what, value))
+        raise ValueError('axis %s: %s %r is a bool, not a number' % (axis, what, value))
     try:
         return float(value)
     except (TypeError, ValueError):
@@ -159,6 +159,27 @@ def load_heads(path):
     return load_file(path)[0]
 
 
+def _copy_entry(entry):
+    """Deep copy of one {'x': .., 'y': ..} shaper entry."""
+    return {axis: dict(entry[axis]) for axis in AXES if axis in entry}
+
+
+def _params_match(live, entry):
+    """True when a live snapshot ({'x': {'type','freq','damping_ratio'}, ...})
+    matches an entry on every axis the entry has."""
+    for axis in AXES:
+        want = entry.get(axis)
+        if not want:
+            continue
+        have = live.get(axis, {})
+        if (have.get('type'), round(float(have.get('freq', 0.0)), 2),
+                round(float(have.get('damping_ratio', 0.0)), 4)) != (
+                want['type'], round(float(want['freq']), 2),
+                round(float(want.get('damping_ratio', 0.1)), 4)):
+            return False
+    return True
+
+
 class HeadShaper:
     def __init__(self, config):
         self.printer = config.get_printer()
@@ -179,6 +200,7 @@ class HeadShaper:
         self.global_params = None   # active fallback stock shaper, per axis
         self.active = None          # active head index (int) or None
         self.applied = None         # head index whose shaper is applied, None = stock
+        self.applied_entry = None   # the values we applied, to tell our shaper from a macro's
         self._load_heads()
         self.printer.register_event_handler('klippy:ready', self._on_ready)
         self.printer.register_event_handler('extruder:activate_extruder', self._on_activate)
@@ -250,8 +272,12 @@ class HeadShaper:
                 logging.warning('u1_head_shaper: cannot tell which toolhead extruder %r is '
                                 '(no extruder_index / extruder_num)', name)
                 return None
-            idx = int(tail)
-        idx = int(idx)
+            idx = tail
+        try:
+            idx = int(idx)
+        except (TypeError, ValueError):
+            logging.warning('u1_head_shaper: extruder index %r is not an integer', idx)
+            return None
         if idx < 0 or idx > HEAD_MAX_INDEX:
             logging.warning('u1_head_shaper: extruder index %d is outside 0..%d', idx, HEAD_MAX_INDEX)
             return None
@@ -339,6 +365,7 @@ class HeadShaper:
         ok = self._apply_target(self.global_params, reason, revert_on_error=False)
         if ok:
             self.applied = None
+            self.applied_entry = None
         return ok
 
     def _refresh_global(self):
@@ -357,10 +384,13 @@ class HeadShaper:
         if live is None:
             return
         if self.applied is not None:
-            entry = self.heads.get(self.applied)
-            if entry is None or not self._live_matches(entry):
+            # Compare with the values WE applied, not with the (just reloaded) table:
+            # if the user edited that head's entry while it was live, the live
+            # shaper is still our per-head shaper, not a new stock calibration.
+            if self.applied_entry is None or not _params_match(live, self.applied_entry):
                 # somebody else changed the live shaper (SHAPER_CALIBRATE, macro)
                 self.applied = None
+                self.applied_entry = None
         if self.applied is None:
             self.boot_global_params = live
             self.global_params = live
@@ -390,8 +420,10 @@ class HeadShaper:
                 return  # same head again, shaper already in place: no extra update
             if self._apply_target(entry, 'activate T%s' % head):
                 self.applied = None if self.dry_run else head
+                self.applied_entry = None if self.dry_run else _copy_entry(entry)
             else:
                 self.applied = None
+                self.applied_entry = None
             return
         if self.fallback == 'global' and self.global_params is not None:
             if self.applied is not None or self._live_differs_from_global():
@@ -403,17 +435,7 @@ class HeadShaper:
         live = self._live_params()
         if live is None:
             return False
-        for axis in AXES:
-            want = entry.get(axis)
-            have = live.get(axis, {})
-            if not want:
-                continue
-            if (have.get('type'), round(float(have.get('freq', 0.0)), 2),
-                    round(float(have.get('damping_ratio', 0.0)), 4)) != (
-                    want['type'], round(float(want['freq']), 2),
-                    round(float(want.get('damping_ratio', 0.1)), 4)):
-                return False
-        return True
+        return _params_match(live, entry)
 
     def _live_differs_from_global(self):
         live = self._live_params()
@@ -546,9 +568,11 @@ class HeadShaper:
         if self.active == head:
             if self._apply_target(entry, 'SET_HEAD_SHAPER T%d' % head):
                 self.applied = None if self.dry_run else head
+                self.applied_entry = None if self.dry_run else _copy_entry(entry)
                 gcmd.respond_info('u1_head_shaper: applied to live T%d' % head)
             else:
                 self.applied = None
+                self.applied_entry = None
                 raise gcmd.error('SET_HEAD_SHAPER: T%d was stored, but applying it to the live '
                                  'shaper failed; the live shaper was reverted to the stock '
                                  'shaper (see the log)' % head)

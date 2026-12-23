@@ -400,6 +400,42 @@ class HeadShaperTests(unittest.TestCase):
         self.assertEqual(h.module.global_params['x']['type'], 'ei')
         self.assertEqual(h.module.global_params['x']['freq'], 57.0)
 
+    def test_reload_after_editing_the_applied_head_keeps_the_stock_fallback(self):
+        # T2 is applied, its entry is edited on disk, RELOAD.  The live shaper is
+        # still OUR T2 shaper, so the fallback for uncalibrated heads stays stock.
+        h = Harness(self.path)
+        h.activate(2)
+        self.assertEqual(h.module.applied, 2)
+        heads = json.loads(json.dumps(HEADS))
+        heads['2']['x']['freq'] = 63.0
+        write_heads(self.path, heads)
+        h.run('RELOAD_HEAD_SHAPER')
+        self.assertEqual(h.module.applied, 2)
+        self.assertEqual(h.ish.live(), {'x': ('mzv', 63.0), 'y': ('mzv', 52.0)})
+        self.assertEqual(h.module.global_params['x']['freq'], 54.0)  # stock, not 60
+        h.activate(1)  # no entry -> stock
+        self.assertEqual(h.ish.live(), {'x': ('mzv', 54.0), 'y': ('mzv', 47.5)})
+
+    def test_reload_adopts_a_manual_change_made_while_a_head_shaper_is_applied(self):
+        h = Harness(self.path)
+        h.activate(2)                                   # applied T2 = 60 / 52
+        h.ish.shapers[0].params.shaper_type = 'ei'      # a macro / SHAPER_CALIBRATE
+        h.ish.shapers[0].params.shaper_freq = 57.0
+        h.ish.shapers[1].params.shaper_freq = 49.0
+        h.run('RELOAD_HEAD_SHAPER')
+        self.assertEqual(h.ish.live(), {'x': ('mzv', 60.0), 'y': ('mzv', 52.0)})
+        self.assertEqual(h.module.global_params['x']['type'], 'ei')
+        self.assertEqual(h.module.global_params['x']['freq'], 57.0)
+        h.activate(1)
+        self.assertEqual(h.ish.live(), {'x': ('ei', 57.0), 'y': ('mzv', 49.0)})
+
+    def test_non_integer_extruder_index_is_unknown_not_a_crash(self):
+        h = Harness(self.path)
+        h.toolhead._extruder.extruder_index = 'T2'
+        h.printer.send_event('extruder:activate_extruder')
+        self.assertIsNone(h.module.active)
+        self.assertIsNone(h.module.applied)
+
     def test_apply_clears_the_firmware_saved_impulse(self):
         h = Harness(self.path)
         h.ish.shapers[0].saved = (2, [0.5, 0.5], [0.0, 0.01])

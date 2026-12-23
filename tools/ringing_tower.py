@@ -226,10 +226,12 @@ def validate(text):
                 problems.append('line %d: bed temperature %s C is negative' % (lineno, m.group(1)))
         elif cmd == 'M106':
             m = re.search(r'S(\d+)', rest)
-            if m and int(m.group(1)) > 0:
-                fan_on = True
+            if m is None or int(m.group(1)) > 0:
+                fan_on = True   # bare M106 = fan at full speed
             else:
                 fan_off = True
+        elif cmd == 'M107':
+            fan_off = True
         elif re.fullmatch(r'T\d+', cmd):
             t = int(cmd[1:])
             if t >= HEAD_COUNT:
@@ -306,7 +308,7 @@ def validate(text):
     for t in range(HEAD_COUNT):
         if t not in heater_off:
             problems.append('no heater-off for T%d (M104 S0 T%d)' % (t, t))
-    if not re.search(r'^M140 S0\s*$', text, re.M):
+    if not re.search(r'^M140 S0(?=\s|;|$)', text, re.M):
         problems.append('no bed heater-off (M140 S0)')
     return problems
 

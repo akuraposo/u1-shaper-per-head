@@ -35,10 +35,28 @@ FILES = {
     # the whole extruder.py is vendored under this name (2309 lines)
     'extruder_excerpt.txt': 'klippy/kinematics/extruder.py',
 }
-# the ranges FIRMWARE_EVIDENCE.md cites, checked against the full vendored file
+# the lines FIRMWARE_EVIDENCE.md cites, with the text each line must contain
 CITED = {
-    'extruder_excerpt.txt': [449, 600, 601, 1283, 1292, 1315, 1317, 1817],
+    'extruder_excerpt.txt': {
+        449: 'self.extruder_index = extruder_num',
+        600: 'register_command("M104"',
+        601: 'register_command("M109"',
+        1283: 'def cmd_M104',
+        1292: 'def cmd_M109',
+        1315: 'flush_step_generation',
+        1317: 'extruder:activate_extruder',
+        1817: 'extruder:activate_extruder',
+    },
 }
+# cited RANGES: (file, first line, last line, substring that must be inside)
+RANGES = [
+    ('input_shaper.py', 13, 24, 'DEFAULT_SHAPER_CONFIG'),
+    ('input_shaper.py', 13, 24, "'freq': 54"),
+    ('input_shaper.py', 13, 24, "'freq': 47.5"),
+    ('input_shaper.py', 52, 54, 'get_none_shaper'),
+    ('input_shaper.py', 154, 164, 'def _save_input_shaper_params'),
+    ('input_shaper.py', 218, 223, 'self._save_input_shaper_params()'),
+]
 
 
 def sha256(data):
@@ -92,18 +110,28 @@ def main(argv=None):
     ok = True
     for name in sorted(hashes):
         want = manifest.get(name)
-        state = 'unrecorded' if want is None else ('OK' if want == hashes[name] else 'CHANGED vs manifest')
-        if want is not None and want != hashes[name]:
+        state = 'unrecorded (run --update-manifest)' if want is None else (
+            'OK' if want == hashes[name] else 'CHANGED vs manifest')
+        if want != hashes[name]:
             ok = False
         print('vendored %-20s %s  %s' % (name, hashes[name][:16], state))
 
-    # the cited line numbers against the full vendored extruder_excerpt.txt
-    ext = vendored['extruder_excerpt.txt'].decode('utf-8', errors='replace').splitlines()
-    for name, linenos in CITED.items():
-        lines = vendored[name].decode('utf-8', errors='replace').splitlines()
-        for ln in linenos:
+    # the cited line numbers, checked against the vendored text
+    decoded = {name: data.decode('utf-8', errors='replace').splitlines()
+               for name, data in vendored.items()}
+    for name, wanted in CITED.items():
+        lines = decoded[name]
+        for ln in sorted(wanted):
             text = lines[ln - 1].strip() if ln <= len(lines) else '<beyond end of file>'
-            print('  %s:%d  %s' % (name, ln, text[:90]))
+            good = wanted[ln] in text
+            ok = ok and good
+            print('  %s:%d  %-4s %s' % (name, ln, 'ok' if good else 'MISMATCH', text[:80]))
+    for name, first, last, needle in RANGES:
+        chunk = '\n'.join(decoded[name][first - 1:last])
+        good = needle in chunk
+        ok = ok and good
+        print('  %s:%d-%d  %-4s %r' % (name, first, last, 'ok' if good else 'MISMATCH', needle))
+    ext = decoded['extruder_excerpt.txt']
     shaper_hits = sum(1 for l in ext if 'SHAPER' in l)
     print('grep -c SHAPER firmware_refs/extruder_excerpt.txt -> %d' % shaper_hits)
     if shaper_hits != 0:
@@ -113,12 +141,13 @@ def main(argv=None):
         print('vendored files only (pass --dir or --fetch to compare with a firmware tree)')
         return 0 if ok else 1
 
+    tree = os.path.expanduser(args.dir) if args.dir else None
     for name, rel in sorted(FILES.items()):
         try:
             if args.fetch:
                 other = fetch(GITHUB + rel)
             else:
-                other = read_bytes(os.path.join(args.dir, rel))
+                other = read_bytes(os.path.join(tree, rel))
         except Exception as exc:
             print('cannot read %s: %s' % (rel, exc), file=sys.stderr)
             return 2

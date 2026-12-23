@@ -9,7 +9,7 @@ automatically on every tool change.
 - **Module:** `u1_head_shaper.py` - a Klipper extra for `Snapmaker/u1-klipper`
 - **Measurement without an accelerometer:** `tools/ringing_tower.py` (4-tower test print) + `tools/ringing_analyzer.py` (photo -> Hz)
 - **Numbers:** `tools/residual_table.py` (what the stock shaper leaves on a detuned head), `tools/mass_sensitivity.py` (how much a mass change moves the resonance)
-- **Tests:** 122, stdlib only, no printer needed: `python3 -m unittest discover -s tests`
+- **Tests:** 134, stdlib only, no printer needed: `python3 -m unittest discover -s tests`
 
 ---
 
@@ -57,6 +57,7 @@ change. It needs a Klipper extra that updates the shaper objects directly.
 | `tools/residual_table.py` | Residual vibration of the stock shaper vs a tuned one, computed with Klipper's `shaper_defs.py` and `_estimate_shaper` formula. |
 | `tools/mass_sensitivity.py` | First-principles table: if a toolhead is s of the moving mass, the empty-carriage swap move resonates `1/sqrt(1-s)` higher - and what the stock shaper leaves of it. |
 | `tools/ringing_tower.py` | Generates a 4-tower ringing test G-code (prime line, one tower per toolhead, each head heated only before its own tower, retract + safe-Z travel between towers, `SET_VELOCITY_LIMIT ACCEL=... SQUARE_CORNER_VELOCITY=1`, part cooling, heaters and fan off at the end; `--shaper-off` turns the stock shaper off for the test print and restores it) and validates it against the U1 envelope (270 mm bed, T0..T3, 300 C / 100 C, no cold extrusion, heaters off, no travel at a Z below a printed tower). |
+| `tools/gcode_stats.py` | Simulates a G-code file: filament per head, layers, Z range, extrusions outside a tower footprint, motion time at the file's F values (acceleration ignored). Honours M82/M83 (absolute is the default), G90/G91 (which also switch the extrusion mode, as in Klipper) and G92; arcs are skipped. |
 | `tools/firmware_sync.py` | Checks the vendored `u1-klipper` files against the printer's own tree (`--dir /home/lava/klipper`) or GitHub main (`--fetch`), and re-runs the cited line numbers and the `grep -c SHAPER` claim. `firmware_refs/VENDORED.sha256` is its manifest. |
 | `tools/field_scan.py` | Re-runs the field check quoted in `docs/FIRMWARE_EVIDENCE.md` §7: every Innovation Fund Phase 2 submission topic, searched for "input shaper" / "resonance" / "ringing". |
 | `tools/ringing_analyzer.py` | Photo of a tower wall -> ringing frequency in Hz (stdlib PNG/PGM/PPM reader, autocorrelation, parabolic peak refinement, `--json`). |
@@ -115,11 +116,12 @@ of filament per head (4.284 g total), Z 0.2-40.0 mm in 200 layers,
 ~6.21 min of motion (acceleration ignored - a lower bound), plus a 2.25 mm prime
 line that is not a tower wall.
 
-**Tests** - `python3 -m unittest discover -s tests`: **122 tests, OK**. 45 module
+**Tests** - `python3 -m unittest discover -s tests`: **134 tests, OK**. 48 module
 tests on a fake printer, **8 tests that drive the real `InputShaper` class from
 `firmware_refs/input_shaper.py`** (stub FFI, fake stepper), 5 contract tests, 4
-Klipper API-signature tests, 59 tool tests (4 residual, 23 tower, 23 analyzer,
-3 mass, 6 gcode stats), and 1 end-to-end local run (`tools/e2e_local.py`).
+Klipper API-signature tests, 68 tool tests (4 residual, 26 tower, 23 analyzer,
+3 mass, 8 gcode stats, 4 firmware sync), and 1 end-to-end local run
+(`tools/e2e_local.py`).
 
 ## Install (needs SSH on the printer)
 

@@ -161,7 +161,9 @@ when a file has neither M82 nor M83) and relative (`M83`, what the tower file
 emits), where each head's extrusion is the delta of its own E position.  The
 prime-line section is reported separately (it is not a tower wall), pure
 retract/unretract moves (E only, no XY) are not counted as extruding moves, and
-G90/G91/G92 are honoured.  Arcs (G2/G3) are skipped, not simulated.
+G90/G91/G92 are honoured the way Klipper does it: G90/G91 also switch the
+extrusion mode, `G92 E<n>` moves the E position, and a relative move advances
+it.  Arcs (G2/G3) are skipped, not simulated.
 
 ## 6. Photo analyzer accuracy (synthetic ringing photos)
 
@@ -234,19 +236,20 @@ browser; no command in this repository drives the page.
 
 ## 7. Test suite
 
-`python3 -m unittest discover -s tests` -> **122 tests, OK**
+`python3 -m unittest discover -s tests` -> **134 tests, OK**
 
 | Class | Tests | What |
 |---|---|---|
-| `HeadShaperTests` | 45 | module vs a fake printer that mirrors the firmware API (corrupt-file safety, bool/null freq, unknown keys and skipped heads kept on save, RELOAD picks up a shaper calibration, cleared `shaper.saved`, get_shaper failure rollback, unknown extruder name, --shaper flags) |
+| `HeadShaperTests` | 48 | module vs a fake printer that mirrors the firmware API (corrupt-file safety, bool/null freq, unknown keys and skipped heads kept on save, RELOAD picks up a shaper calibration, cleared `shaper.saved`, get_shaper failure rollback, unknown extruder name / index, --shaper flags) |
 | `FirmwareContractTests` | 5 | vendored `u1-klipper` source: single global shaper (AST: two axis shapers, no extruder), persisting `SET_INPUT_SHAPER`, attributes, event |
 | `ApiSignatureTests` | 4 | the Klipper API signatures the module calls (`register_command(desc=)`, `lookup_object(default)`, `get/int/float/boolean`, `klippy:ready`, `extruder:activate_extruder`) against `firmware_refs/api_contract.txt` |
 | `RealClassTests` | 8 | the real `InputShaper` class with a stub FFI and fake stepper (incl. a non-default damping ratio reaching the FFI) |
-| `RingingTowerTests` | 23 | generator, envelope, accel, feedrate, Z-lift, collision, prime line, retract, fan, corner velocity, `--shaper-off` |
+| `RingingTowerTests` | 26 | generator, envelope, accel, feedrate, Z-lift, collision, prime line, retract, fan (incl. bare `M106` / `M107`), corner velocity, `--shaper-off` |
 | `AnalyzerTests` | 23 | round trip, noise-only, scale, blur, stock-frequency note, narrow-ROI guard, decaying envelope, accuracy sweep under 0.5%, corrupt PNG, PNM CRLF/padded, PNG filters 1-4, clamped-ROI scale, clean CLI errors |
 | `ResidualTests` | 4 | residual math (worse axis as the README table), empty --freqs |
 | `MassSensitivityTests` | 3 | mass -> frequency table |
-| `GcodeStatsTests` | 6 | filament/grams/layers/outside footprint, M82 default, M83, G91/G92, crossing segment, prime line |
+| `GcodeStatsTests` | 8 | filament/grams/layers/outside footprint, M82 default, M83, G90/G91/G92 (incl. `G92 E` and G91 switching E to relative), crossing segment, prime line |
+| `FirmwareSyncTests` | 4 | vendored manifest + cited lines, `--dir` tree match/mismatch, missing dir = 2, a changed manifest fails |
 | `EndToEndTests` | 1 | `tools/e2e_local.py`: tower -> photos -> analyzer -> SET_HEAD_SHAPER -> real InputShaper class |
 
 ## 8. Local end-to-end run

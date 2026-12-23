@@ -10,6 +10,7 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 sys.path.insert(0, os.path.join(ROOT, 'firmware_refs'))
 
+import firmware_sync  # noqa: E402
 import gcode_stats  # noqa: E402
 import make_synthetic_ringing  # noqa: E402
 import mass_sensitivity  # noqa: E402
@@ -121,6 +122,20 @@ class RingingTowerTests(unittest.TestCase):
         text = text.replace('M109 S210 T1\n', 'M104 S0 T1\nM109 S210 T1\nM104 S0 T1\n', 1)
         problems = ringing_tower.validate(text)
         self.assertTrue(any('before M109' in p for p in problems), problems)
+
+    def test_validator_accepts_bare_m106_and_m107(self):
+        text = ringing_tower.generate().replace('M106 S255', 'M106', 1)
+        self.assertEqual(ringing_tower.validate(text), [])
+        text = ringing_tower.generate().replace('M106 S0', 'M107', 1)
+        self.assertEqual(ringing_tower.validate(text), [])
+
+    def test_validator_catches_no_fan_off(self):
+        text = ringing_tower.generate().replace('M106 S0\n', '', 1)
+        self.assertTrue(any('fan-off' in p for p in ringing_tower.validate(text)))
+
+    def test_validator_accepts_a_comment_after_the_bed_off(self):
+        text = ringing_tower.generate().replace('M140 S0\n', 'M140 S0 ; bed off\n', 1)
+        self.assertEqual(ringing_tower.validate(text), [])
 
     def test_validator_catches_missing_fan_and_bad_corner_velocity(self):
         text = ringing_tower.generate().replace('M106 S255\n', '', 1)
@@ -484,6 +499,20 @@ class GcodeStatsTests(unittest.TestCase):
         text = ('T0\nG1 X42 Y40 F1200\nG1 X90 Y40 E1 F1200\n')
         self.assertGreaterEqual(gcode_stats.simulate(text)['extrusions_outside_footprint'], 1)
 
+    def test_g92_e_resets_the_absolute_extrusion_position(self):
+        text = ('M82\nT0\nG1 X10 Y10 F1200\nG1 X20 Y10 E5 F1200\n'
+                'G92 E0\nG1 X30 Y10 E5 F1200\n')
+        stats = gcode_stats.simulate(text)
+        # 5 mm, then G92 E0 puts the E position at 0 so the next E5 is another 5 mm
+        self.assertAlmostEqual(stats['heads'][0]['filament_mm'], 10.0, delta=1e-6)
+
+    def test_g91_also_switches_extrusion_to_relative(self):
+        # Klipper: G91 sets relative coordinates and relative extrusion
+        text = ('G90\nT0\nG1 X10 Y10 E5 F1200\nG91\n'
+                'G1 X1 E1 F1200\nG1 X1 E1 F1200\n')
+        stats = gcode_stats.simulate(text)
+        self.assertAlmostEqual(stats['heads'][0]['filament_mm'], 7.0, delta=1e-6)
+
     def test_absolute_extrusion_mode_is_handled(self):
         text = ('M82\nT0\nG1 X10 Y10 F1200\n'
                 'G1 X30 Y10 E5 F1200\nG1 X50 Y10 E10 F1200\n')
@@ -518,3 +547,39 @@ class MassSensitivityTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FirmwareSyncTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_vendored_files_match_the_manifest_and_the_citations(self):
+        self.assertEqual(firmware_sync.main([]), 0)
+
+    def test_dir_tree_that_matches_passes_and_a_changed_file_fails(self):
+        import shutil
+        for name, rel in firmware_sync.FILES.items():
+            dst = os.path.join(self.tmp.name, rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copyfile(os.path.join(firmware_sync.FWD, name), dst)
+        self.assertEqual(firmware_sync.main(['--dir', self.tmp.name]), 0)
+        with open(os.path.join(self.tmp.name, firmware_sync.FILES['input_shaper.py']), 'ab') as fh:
+            fh.write(b'# local patch\n')
+        self.assertEqual(firmware_sync.main(['--dir', self.tmp.name]), 1)
+
+    def test_missing_dir_returns_2(self):
+        self.assertEqual(firmware_sync.main(['--dir', os.path.join(self.tmp.name, 'nope')]), 2)
+
+    def test_a_changed_manifest_fails_the_plain_check(self):
+        bad = os.path.join(self.tmp.name, 'VENDORED.sha256')
+        with open(bad, 'w', encoding='utf-8') as fh:
+            fh.write('0' * 64 + '  input_shaper.py\n')
+        old = firmware_sync.MANIFEST
+        firmware_sync.MANIFEST = bad
+        try:
+            self.assertEqual(firmware_sync.main([]), 1)
+        finally:
+            firmware_sync.MANIFEST = old
