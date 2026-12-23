@@ -10,9 +10,9 @@ I have read and understood all rules of the Innovation Fund Phase 2 and I
 consent to my project information (username, project cover, summary, etc.)
 being publicly displayed for review and showcase on the Forum.
 
-- **Username (for public display):** `<your forum username>`
+- **Username (for public display):** akuraposo
 - **Project name:** U1 ShaperPerHead
-- **Project URL:** `<https://github.com/your-account/u1-shaper-per-head>` (live web page: the GitHub repo README)
+- **Project URL:** https://github.com/akuraposo/u1-shaper-per-head (live web page: the GitHub repo README)
 - **Project cover:** `docs/cover.png` (1600 x 900)
 - **Project Category:** Software
 - **Project Summary:** see below (198 words)
