@@ -9,7 +9,7 @@ automatically on every tool change.
 - **Module:** `u1_head_shaper.py` - a Klipper extra for `Snapmaker/u1-klipper`
 - **Measurement without an accelerometer:** `tools/ringing_tower.py` (4-tower test print) + `tools/ringing_analyzer.py` (photo -> Hz)
 - **Numbers:** `tools/residual_table.py` (what the stock shaper leaves on a detuned head), `tools/mass_sensitivity.py` (how much a mass change moves the resonance)
-- **Tests:** 73, stdlib only, no printer needed: `python3 -m unittest discover -s tests`
+- **Tests:** 81, stdlib only, no printer needed: `python3 -m unittest discover -s tests`
 
 ---
 
@@ -108,10 +108,10 @@ measured numbers.
 of filament per head (4.284 g total), Z 0.2-40.0 mm in 200 layers,
 ~6.2 min of motion.
 
-**Tests** - `python3 -m unittest discover -s tests`: **73 tests, OK**. 26 module
+**Tests** - `python3 -m unittest discover -s tests`: **81 tests, OK**. 29 module
 tests on a fake printer, **7 tests that drive the real `InputShaper` class from
 `firmware_refs/input_shaper.py`** (stub FFI, fake stepper), 5 contract tests, 4
-Klipper API-signature tests, 30 tool tests (3 residual, 11 tower, 11 analyzer,
+Klipper API-signature tests, 35 tool tests (3 residual, 15 tower, 12 analyzer,
 3 mass, 2 gcode stats), and 1 end-to-end local run (`tools/e2e_local.py`).
 
 ## Install (needs SSH on the printer)
@@ -174,11 +174,10 @@ entry) instead of the shaper it saw at boot.
    runs along X (the head travels in X and rings in X), the perpendicular face
    runs along Y. Measure one face per axis, with the wall width in the photo
    (or pass the real width with `--roi-mm`).
-4. `python3 tools/ringing_analyzer.py wall_T0_x.jpg --speed 120 --mm-per-px 0.05 --roi x0,y0,x1,y1 --label T0X`
-   and the same for the Y face (`--label T0Y`); repeat for T1..T3 (`--json` for scripts).
-   Or do the same in the browser: `python3 -m http.server` in the repo root, open
-   `http://127.0.0.1:8000/docs/analyzer.html`, pick the photo and draw the ROI
-   numbers.
+4. `python3 tools/ringing_analyzer.py wall_T0_x.png --speed 120 --mm-per-px 0.05 --roi x0,y0,x1,y1 --label T0X`
+   and the same for the Y face (`--label T0Y`); repeat for T1..T3 (`--json` for scripts; the CLI reads PNG/PGM/PPM).
+   Or use any PNG/JPEG/WebP directly in the browser: `python3 -m http.server` in the repo root, open
+   `http://127.0.0.1:8000/docs/analyzer.html`, pick or drop the photo and draw the ROI.
 5. Store what it reports:
 
    ```

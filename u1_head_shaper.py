@@ -82,7 +82,9 @@ def load_file(path):
 
     Malformed heads are logged and skipped, never fatal.
     """
-    with open(path, 'r', encoding='utf-8') as fh:
+    # utf-8-sig: a file re-saved by Notepad/other Windows editors carries a BOM,
+    # which plain utf-8 json.load rejects (the whole table would be dropped).
+    with open(path, 'r', encoding='utf-8-sig') as fh:
         raw = json.load(fh)
     if not isinstance(raw, dict):
         raise ValueError('top level must be an object')
@@ -133,7 +135,8 @@ class HeadShaper:
         self.dry_run = config.getboolean('dry_run', False)
         self.heads = {}
         self.stock_override = None  # optional "stock" block from the JSON
-        self.global_params = None   # snapshot of the stock shaper, per axis
+        self.boot_global_params = None  # snapshot of the stock shaper at ready
+        self.global_params = None   # active fallback stock shaper, per axis
         self.active = None          # active head index (int) or None
         self.applied = None         # head index whose shaper is applied, None = stock
         self._load_heads()
@@ -248,7 +251,8 @@ class HeadShaper:
     # ---- events ----------------------------------------------------------
     def _on_ready(self):
         # InputShaper.connect() runs on klippy:connect, before klippy:ready.
-        self.global_params = self.stock_override or self._snapshot_global()
+        self.boot_global_params = self._snapshot_global()
+        self.global_params = self.stock_override or self.boot_global_params
         self.active = self._current_head()
         if self.global_params is None:
             logging.warning('u1_head_shaper: [input_shaper] not found, module idle')
@@ -300,7 +304,10 @@ class HeadShaper:
             return False
         for axis in AXES:
             a, b = live.get(axis, {}), self.global_params.get(axis, {})
-            if (a.get('type'), round(a.get('freq', 0.0), 3)) != (b.get('type'), round(b.get('freq', 0.0), 3)):
+            if (a.get('type'), round(float(a.get('freq', 0.0)), 3),
+                    round(float(a.get('damping_ratio', 0.1)), 4)) != (
+                    b.get('type'), round(float(b.get('freq', 0.0)), 3),
+                    round(float(b.get('damping_ratio', 0.1)), 4)):
                 return True
         return False
 
@@ -316,10 +323,17 @@ class HeadShaper:
         directory = os.path.dirname(os.path.abspath(self.json_path)) or '.'
         os.makedirs(directory, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=directory, prefix='.shaper_per_head.', suffix='.json')
-        with os.fdopen(fd, 'w', encoding='utf-8') as fh:
-            json.dump(data, fh, indent=2, sort_keys=True)
-            fh.write('\n')
-        os.replace(tmp, self.json_path)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as fh:
+                json.dump(data, fh, indent=2, sort_keys=True)
+                fh.write('\n')
+            os.replace(tmp, self.json_path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
     # ---- commands --------------------------------------------------------
     cmd_GET_HEAD_SHAPER_help = 'Report active head, live shaper and stored per-head shaper'
@@ -373,8 +387,17 @@ class HeadShaper:
         if self.dry_run:
             gcmd.respond_info('u1_head_shaper: dry_run, would store T%d: %s' % (head, entry))
             return
+        previous = self.heads.get(head)
         self.heads[head] = entry
-        self._save_heads()
+        try:
+            self._save_heads()
+        except OSError as exc:
+            # do not leave memory and disk disagreeing when the file cannot be written
+            if previous is None:
+                self.heads.pop(head, None)
+            else:
+                self.heads[head] = previous
+            raise gcmd.error('SET_HEAD_SHAPER: cannot write %s: %s' % (self.json_path, exc))
         gcmd.respond_info('u1_head_shaper: stored T%d: %s' % (head, entry))
         if self.active == head:
             if self._apply_target(entry, 'SET_HEAD_SHAPER T%d' % head):
@@ -386,6 +409,8 @@ class HeadShaper:
     cmd_RELOAD_HEAD_SHAPER_help = 'Re-read the per-head shaper JSON file'
     def cmd_RELOAD_HEAD_SHAPER(self, gcmd):
         self._load_heads()
+        if self.boot_global_params is not None or self.stock_override is not None:
+            self.global_params = self.stock_override or self.boot_global_params
         gcmd.respond_info('u1_head_shaper: loaded %d head(s): %s' % (len(self.heads), sorted(self.heads)))
         if self.active is not None:
             self._on_activate()

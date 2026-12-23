@@ -318,14 +318,22 @@ def main(argv=None):
                     help='below this autocorrelation peak the result is flagged unreliable (default 0.2)')
     ap.add_argument('--json', action='store_true')
     args = ap.parse_args(argv)
-    w, h, gray = read_image(args.image)
+    try:
+        w, h, gray = read_image(args.image)
+    except (OSError, ValueError) as exc:
+        print('error: %s' % exc, file=sys.stderr)
+        return 2
     rois = args.roi or [[0, 0, w, h]]
     labels = args.label or ['roi%d' % i for i in range(len(rois))]
     if len(labels) != len(rois):
         ap.error('--label needs one value per --roi (%d labels, %d ROIs)' % (len(labels), len(rois)))
     out = []
     for label, roi in zip(labels, rois):
-        res = analyze_roi(gray, roi, args.speed, args.mm_per_px, args.roi_mm, args.min_confidence)
+        try:
+            res = analyze_roi(gray, roi, args.speed, args.mm_per_px, args.roi_mm, args.min_confidence)
+        except ValueError as exc:
+            print('error: %s' % exc, file=sys.stderr)
+            return 2
         res['label'] = label
         res['roi'] = roi
         # no shaper suggestion for a reading the tool itself calls unreliable

@@ -1,0 +1,8 @@
+* text=auto
+*.gcode text eol=lf
+*.png binary
+*.woff2 binary
+*.html text eol=lf
+*.md text eol=lf
+*.py text eol=lf
+*.json text eol=lf

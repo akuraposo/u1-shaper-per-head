@@ -42,11 +42,19 @@ def e_per_mm(line_width=LINE_WIDTH, layer=LAYER, filament_d=FILAMENT_D):
 
 def generate(speed=120.0, accel=8000.0, height=40.0, nozzle_c=210.0, bed_c=60.0,
              layer=LAYER, tower=TOWER):
+    if speed <= 0.0:
+        raise ValueError('speed must be positive (mm/s); it sets the print feedrate')
+    if accel <= 0.0:
+        raise ValueError('accel must be positive (mm/s^2)')
+    if height < layer:
+        raise ValueError('height must be at least one layer (%g mm)' % layer)
     if height > 200.0:
         raise ValueError('height above 200 mm is outside the U1 Z range (270 mm with margin)')
     if nozzle_c > NOZZLE_MAX_C or bed_c > BED_MAX_C:
         raise ValueError('temperature above the U1 limits')
     layers = int(round(height / layer))
+    if layers < 1:
+        raise ValueError('height %g mm gives %d layers at %g mm/layer' % (height, layers, layer))
     e_mm = e_per_mm(layer=layer)
     f_travel = 6000  # mm/min
     f_print = speed * 60.0
@@ -129,6 +137,7 @@ def validate(text):
     active = 0
     towers = 0
     has_accel = False
+    extruding_moves = 0
     cur = {'x': None, 'y': None, 'z': None}
     printed_top = [0.0] * HEAD_COUNT
     footprints = [(X0[i], Y0, X0[i] + TOWER, Y0 + TOWER) for i in range(HEAD_COUNT)]
@@ -160,10 +169,16 @@ def validate(text):
                 problems.append('line %d: tool T%d does not exist on the U1' % (lineno, t))
             active = t
         elif cmd == 'SET_VELOCITY_LIMIT':
-            if re.search(r'ACCEL=', rest):
+            m = re.search(r'\bACCEL=(-?\d+(?:\.\d+)?)', rest)
+            if m:
                 has_accel = True
+                if float(m.group(1)) <= 0:
+                    problems.append('line %d: ACCEL=%s is not positive' % (lineno, m.group(1)))
         elif _MOVE.match(line):
             words = dict((k, float(v)) for k, v in _WORD.findall(rest))
+            f = words.get('F')
+            if f is not None and f <= 0:
+                problems.append('line %d: feedrate F%g is not positive' % (lineno, f))
             x = words.get('X')
             y = words.get('Y')
             z = words.get('Z')
@@ -175,6 +190,8 @@ def validate(text):
                 if not (0.0 <= z <= Z_MAX):
                     problems.append('line %d: Z%g outside 0..%g' % (lineno, z, Z_MAX))
             extruding = words.get('E', 0.0) > 0
+            if extruding:
+                extruding_moves += 1
             if extruding and active not in heated:
                 problems.append('line %d: extrusion on T%d before M109' % (lineno, active))
             new_x = x if x is not None else cur['x']
@@ -195,6 +212,8 @@ def validate(text):
                         printed_top[i] = max(printed_top[i], new_z)
     if not has_accel:
         problems.append('no SET_VELOCITY_LIMIT ACCEL=... (ringing amplitude would follow the printer default)')
+    if extruding_moves == 0:
+        problems.append('no extrusion in the file (nothing would be printed)')
     if towers != HEAD_COUNT:
         problems.append('expected %d towers, found %d' % (HEAD_COUNT, towers))
     for t in range(HEAD_COUNT):
@@ -225,8 +244,12 @@ def main(argv=None):
             return 1
         print('OK: fits the U1 envelope (0..270 mm, T0..T3, <=300 C nozzle, <=100 C bed)')
         return 0
-    text = generate(speed=args.speed, accel=args.accel, height=args.height,
-                    nozzle_c=args.nozzle, bed_c=args.bed)
+    try:
+        text = generate(speed=args.speed, accel=args.accel, height=args.height,
+                        nozzle_c=args.nozzle, bed_c=args.bed)
+    except ValueError as exc:
+        print('error: %s' % exc, file=sys.stderr)
+        return 2
     problems = validate(text)
     if problems:
         print('internal error: generated file failed validation:')

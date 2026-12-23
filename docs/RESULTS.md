@@ -106,9 +106,12 @@ Four 12 x 12 mm single-wall towers, one per toolhead, 40 mm tall, 120 mm/s,
 each travel between towers, and each head is heated (`M109 S210 Tn`) only right
 before its own tower and switched off (`M104 S0 Tn`) after it - the other three
 nozzles are not sitting hot for minutes.  The validator checks bed/Z bounds, T0..T3 only,
-nozzle <= 300 C, bed <= 100 C, no extrusion before `M109`, the accel command,
-heaters off at the end, and a segment-vs-tower collision test (a travel at a Z
-below a tower that is already printed cannot cross its footprint).
+nozzle <= 300 C, bed <= 100 C, no extrusion before `M109`, the accel command
+(and a positive `ACCEL=`), a positive feedrate on every move, at least one
+extruding move, heaters off at the end, and a segment-vs-tower collision test
+(a travel at a Z below a tower that is already printed cannot cross its
+footprint).  `generate()` rejects a non-positive speed, accel or height and
+exits with `error: ...` instead of writing a file that cannot print.
 
 ### What the file will actually do
 
@@ -168,16 +171,16 @@ the same numbers on `docs/synth_54hz.png`: 54.1 Hz (54.09 before rounding),
 
 ## 7. Test suite
 
-`python3 -m unittest discover -s tests` -> **73 tests, OK**
+`python3 -m unittest discover -s tests` -> **81 tests, OK**
 
 | Class | Tests | What |
 |---|---|---|
-| `HeadShaperTests` | 26 | module vs a fake printer that mirrors the firmware API |
+| `HeadShaperTests` | 29 | module vs a fake printer that mirrors the firmware API |
 | `FirmwareContractTests` | 5 | vendored `u1-klipper` source: single global shaper, persisting `SET_INPUT_SHAPER`, attributes, event, AST check |
 | `ApiSignatureTests` | 4 | the Klipper API signatures the module calls (`register_command(desc=)`, `lookup_object(default)`, `get/int/float/boolean`, `klippy:ready`, `extruder:activate_extruder`) against `firmware_refs/api_contract.txt` |
 | `RealClassTests` | 7 | the real `InputShaper` class with a stub FFI and fake stepper |
-| `RingingTowerTests` | 11 | generator, envelope, accel, Z-lift, collision |
-| `AnalyzerTests` | 11 | round trip, noise-only unreliable, scale, blur, stock-frequency note, CLI unreliable gets no recommendation |
+| `RingingTowerTests` | 15 | generator, envelope, accel, feedrate, Z-lift, collision |
+| `AnalyzerTests` | 12 | round trip, noise-only unreliable, scale, blur, stock-frequency note, CLI unreliable gets no recommendation, clean CLI errors |
 | `ResidualTests` | 3 | residual math |
 | `MassSensitivityTests` | 3 | mass -> frequency table |
 | `GcodeStatsTests` | 2 | filament/grams/layers/outside-footprint simulation |

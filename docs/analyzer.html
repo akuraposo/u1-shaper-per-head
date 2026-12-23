@@ -154,7 +154,9 @@
     background: var(--card); border-radius: 3px; padding: 4px 8px; font-size: 12px; font-weight: 500;
     cursor: pointer; color: var(--ink);
   }
-  .cmdbox .copy:hover { border-color: var(--ink); }
+  .cmdbox .copy:hover:not(:disabled) { border-color: var(--ink); }
+  .cmdbox .copy:disabled { opacity: .45; cursor: not-allowed; }
+  .specimen .well.dragover { border-color: var(--signal); background: var(--well); }
   .copied { color: var(--signal); font-size: 12.5px; font-family: var(--mono); min-height: 18px; display: block; margin-top: 4px; }
 
   /* traces */
@@ -269,8 +271,8 @@
       <div class="section">
         <p class="label">Suggested command</p>
         <div class="cmdbox">
-          <code id="cmd">SET_HEAD_SHAPER HEAD=0 SHAPER_FREQ_X=0 SHAPER_TYPE_X=mzv</code>
-          <button class="copy" id="copy" type="button">Copy</button>
+          <code id="cmd">—</code>
+          <button class="copy" id="copy" type="button" disabled>Copy</button>
         </div>
         <span class="copied" id="copied" aria-live="polite"></span>
       </div>
@@ -306,7 +308,7 @@
   };
   var INK = "#131815", INK2 = "#3d4842", RULE = "#c4cbc1", RULE2 = "#8f9a92", SIG = "#b02a0f", WELL = "#e6e9e2";
 
-  function roi() { return [+el.x0.value, +el.y0.value, +el.x1.value, +el.y1.value]; }
+  function roi() { return [Math.round(+el.x0.value), Math.round(+el.y0.value), Math.round(+el.x1.value), Math.round(+el.y1.value)]; }
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
   function setImage(im, name) {
@@ -413,21 +415,26 @@
       el.status.className = "status ok";
       el.statusLine.textContent = "Ripple detected";
       el.statusSub.textContent = "Copy the command below, or move the strip and compare.";
+      el.cmd.textContent = command(r.freq);
+      $("copy").disabled = false;
     } else {
       el.status.className = "status warn";
       el.statusLine.textContent = "No clear ripple";
       el.statusSub.textContent = "Confidence " + r.conf.toFixed(2) + " is below 0.20. Widen the strip, put it on a wall face, or check the scale — don't store this number.";
+      el.cmd.textContent = "\u2014 (no recommendation: reading unreliable)";
+      $("copy").disabled = true;
     }
-    el.cmd.textContent = command(r.freq);
   }
 
   function msg(text, line, sub) {
+    state.result = null;
     el.hzbox.classList.remove("pending"); el.hzbox.classList.add("muted");
     el.hz.textContent = "\u2014";
     el.status.className = "status warn";
     el.statusLine.textContent = line; el.statusSub.textContent = sub;
     el.period.textContent = "\u2014"; el.lambda.textContent = "\u2014"; el.conf.textContent = "\u2014";
-    el.cmd.textContent = command(0);
+    el.cmd.textContent = "\u2014";
+    $("copy").disabled = true;
   }
 
   function command(freq) {
@@ -598,8 +605,8 @@
   photo.addEventListener("pointerup", function () { if (drag) { drag = null; analyze(); } });
   photo.addEventListener("pointercancel", function () { drag = null; });
 
-  $("file").addEventListener("change", function (ev) {
-    var f = ev.target.files && ev.target.files[0]; if (!f) return;
+  function loadFile(f) {
+    if (!f) return;
     var url = URL.createObjectURL(f), im = new Image();
     im.onload = function () {
       URL.revokeObjectURL(url);
@@ -609,6 +616,29 @@
     };
     im.onerror = function () { URL.revokeObjectURL(url); msg("", "That file is not an image this browser can read", "Try a PNG, JPEG or WebP photo."); };
     im.src = url;
+  }
+
+  $("file").addEventListener("change", function (ev) {
+    loadFile(ev.target.files && ev.target.files[0]);
+  });
+
+  var well = $("well");
+  well.addEventListener("dragover", function (ev) {
+    ev.preventDefault();
+    well.classList.add("dragover");
+  });
+  well.addEventListener("dragleave", function () {
+    well.classList.remove("dragover");
+  });
+  well.addEventListener("drop", function (ev) {
+    ev.preventDefault();
+    well.classList.remove("dragover");
+    var f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+    if (f) loadFile(f);
+  });
+  // a file dropped outside the well must not navigate the page away
+  ["dragover", "drop"].forEach(function (name) {
+    document.addEventListener(name, function (ev) { ev.preventDefault(); });
   });
 
   $("s54").addEventListener("click", function () { loadUrl("synth_54hz.png", "synth_54hz.png", [40, 60, 440, 180]); });
@@ -628,8 +658,8 @@
       onPick(b.getAttribute(attr));
     });
   }
-  pickGroup("heads", "data-head", function (v) { state.head = +v; if (state.result) el.cmd.textContent = command(state.result.freq); });
-  pickGroup("axes", "data-axis", function (v) { state.axis = v; if (state.result) el.cmd.textContent = command(state.result.freq); });
+  pickGroup("heads", "data-head", function (v) { state.head = +v; if (state.result && state.result.reliable) el.cmd.textContent = command(state.result.freq); });
+  pickGroup("axes", "data-axis", function (v) { state.axis = v; if (state.result && state.result.reliable) el.cmd.textContent = command(state.result.freq); });
 
   $("copy").addEventListener("click", function () {
     var text = el.cmd.textContent;

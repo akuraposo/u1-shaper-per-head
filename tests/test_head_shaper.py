@@ -367,6 +367,21 @@ class HeadShaperTests(unittest.TestCase):
         h.activate(2)
         self.assertIsNone(h.module.applied)
 
+    def test_bom_json_file_is_read(self):
+        # Notepad and other Windows editors save UTF-8 with a BOM
+        with open(self.path, 'w', encoding='utf-8-sig') as fh:
+            json.dump({'heads': {'0': {'x': {'type': 'zvd', 'freq': 55.0},
+                                       'y': {'type': 'zvd', 'freq': 48.0}}}}, fh)
+        h = Harness(self.path)
+        h.activate(0)
+        self.assertEqual(h.ish.live(), {'x': ('zvd', 55.0), 'y': ('zvd', 48.0)})
+
+    def test_set_head_shaper_write_failure_is_a_gcode_error(self):
+        h = Harness(self.tmp.name)  # json_path is a directory: the write cannot succeed
+        with self.assertRaises(FakeGcodeError):
+            h.run('SET_HEAD_SHAPER', HEAD=0, SHAPER_FREQ=55.0)
+        self.assertNotIn(0, h.module.heads)
+
     def test_set_head_shaper_can_keep_existing_freq_while_changing_type(self):
         h = Harness(self.path)
         h.run('SET_HEAD_SHAPER', HEAD=2, SHAPER_TYPE='ei')
@@ -377,6 +392,19 @@ class HeadShaperTests(unittest.TestCase):
         write_heads(self.path, {'0': {'x': {'type': 'zvd', 'freq': 55.0}, 'y': {'type': 'zvd', 'freq': 48.0}}})
         h.run('RELOAD_HEAD_SHAPER')
         self.assertEqual(h.ish.live(), {'x': ('zvd', 55.0), 'y': ('zvd', 48.0)})
+
+    def test_reload_head_shaper_updates_stock_override(self):
+        h = Harness(self.path)
+        h.activate(1)  # uncalibrated -> boot stock
+        self.assertEqual(h.ish.live(), {'x': ('mzv', 54.0), 'y': ('mzv', 47.5)})
+        with open(self.path, encoding='utf-8') as fh:
+            data = json.load(fh)
+        data['stock'] = {'x': {'type': 'ei', 'freq': 55.5, 'damping_ratio': 0.1},
+                         'y': {'type': 'ei', 'freq': 48.5, 'damping_ratio': 0.1}}
+        with open(self.path, 'w', encoding='utf-8') as fh:
+            json.dump(data, fh)
+        h.run('RELOAD_HEAD_SHAPER')
+        self.assertEqual(h.ish.live(), {'x': ('ei', 55.5), 'y': ('ei', 48.5)})
 
     def test_set_head_shaper_in_dry_run_does_not_write(self):
         with open(self.path, encoding='utf-8') as fh:

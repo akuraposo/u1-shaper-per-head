@@ -80,6 +80,27 @@ class RingingTowerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ringing_tower.generate(height=300)
 
+    def test_rejects_non_positive_speed_accel_and_height(self):
+        for kw in ({'speed': 0}, {'speed': -10}, {'accel': 0}, {'height': 0}, {'height': 0.1}):
+            with self.assertRaises(ValueError, msg=kw):
+                ringing_tower.generate(**kw)
+
+    def test_validator_catches_zero_feedrate(self):
+        text = ringing_tower.generate().replace('F7200', 'F0', 1)
+        problems = ringing_tower.validate(text)
+        self.assertTrue(any('feedrate' in p for p in problems), problems)
+
+    def test_validator_catches_zero_accel(self):
+        text = ringing_tower.generate().replace('SET_VELOCITY_LIMIT ACCEL=8000 ACCEL_TO_DECEL=8000',
+                                                'SET_VELOCITY_LIMIT ACCEL=0 ACCEL_TO_DECEL=0')
+        problems = ringing_tower.validate(text)
+        self.assertTrue(any('ACCEL=0' in p for p in problems), problems)
+
+    def test_validator_catches_a_file_with_nothing_to_print(self):
+        lines = [l for l in ringing_tower.generate().splitlines() if ' E' not in l]
+        problems = ringing_tower.validate('\n'.join(lines) + '\n')
+        self.assertTrue(any('no extrusion' in p for p in problems), problems)
+
     def test_emits_the_acceleration_it_claims(self):
         text = ringing_tower.generate(accel=8000)
         self.assertIn('SET_VELOCITY_LIMIT ACCEL=8000 ACCEL_TO_DECEL=8000', text)
@@ -174,6 +195,16 @@ class AnalyzerTests(unittest.TestCase):
         res = ringing_analyzer.analyze_roi(blurred, [40, 60, 440, 180], 120.0, mm_per_px=0.05)
         self.assertAlmostEqual(res['freq_hz'], 54.0, delta=1.0, msg=res)
         self.assertTrue(res['reliable'])
+
+    def test_cli_reports_a_bad_roi_without_a_traceback(self):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            rc = ringing_analyzer.main([os.path.join(ROOT, 'docs', 'synth_54hz.png'),
+                                        '--mm-per-px', '0.05', '--roi', '0,0,8,8'])
+        self.assertEqual(rc, 2)
+        self.assertIn('error:', buf.getvalue())
 
     def test_recommendation_flags_the_stock_frequency(self):
         rec = ringing_analyzer.recommend(54.1)
