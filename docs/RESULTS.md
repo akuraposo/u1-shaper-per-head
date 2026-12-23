@@ -1,20 +1,20 @@
 # Results (reproducible)
 
-Every table below is printed by a command in this repository (named above the
-table).  Two things are not command output and are labelled where they appear:
-the browser numbers in section 6 (checked by hand in `docs/analyzer.html`) and
-the firmware citations in `docs/FIRMWARE_EVIDENCE.md` (checked against the
-vendored source by `tools/firmware_sync.py`).  No number here was measured on a U1 - the printer is the missing piece the sponsorship is
-for.  What is measured here is computed from the U1 firmware's own shaper
-definitions, from synthetic ringing photos with a known frequency, and from the
-real firmware `InputShaper` class driven through a stub FFI.
+Every table below comes from a command in this repository, named just above it.
+Two things are not command output: the browser numbers in section 6, checked by
+hand in `docs/analyzer.html`, and the firmware citations in
+`docs/FIRMWARE_EVIDENCE.md`, which `tools/firmware_sync.py` checks against the
+vendored source. Nothing here was measured on a U1; the printer is the missing
+piece the sponsorship is for. What is computed comes from the U1 firmware's own
+shaper definitions, from synthetic ringing photos with a known frequency, and
+from the real firmware `InputShaper` class driven through a stub FFI.
 
 ## 1. Why a per-toolhead shaper matters (computed with Klipper's own math)
 
 `python3 tools/residual_table.py`
 
 Stock U1 shaper: X `mzv` 54.0 Hz, Y `mzv` 47.5 Hz, damping 0.10
-(`input_shaper.py:13-24`).  Residual vibration is the worst of the two axes at
+(`input_shaper.py:13-24`). Residual vibration is the worse of the two axes at
 that frequency, in % of the unshaped vibration:
 
 | Toolhead resonance | Stock shaper (worse axis) | Shaper tuned to that head | `ei` at stock freq | `2hump_ei` at stock freq |
@@ -33,8 +33,8 @@ that frequency, in % of the unshaped vibration:
 
 ## 2. How much mass has to move to change the resonance
 
-`python3 tools/mass_sensitivity.py` - physics (`f ~ sqrt(k/m)`), not a
-measurement.  If the toolhead is `s` of the moving mass (carriage + one head),
+`python3 tools/mass_sensitivity.py`. This is physics (`f ~ sqrt(k/m)`), not a
+measurement. If the toolhead is `s` of the moving mass (carriage + one head),
 the empty-carriage swap move resonates `1/sqrt(1-s)` higher:
 
 | Toolhead share of moving mass | Swap X freq | Swap Y freq | Shift | Stock residual X | Stock residual Y | Worse |
@@ -47,14 +47,14 @@ the empty-carriage swap move resonates `1/sqrt(1-s)` higher:
 | 30% | 64.5 Hz | 56.8 Hz | +19.5% | 10.5% | 10.5% | **10.5%** |
 | 35% | 67.0 Hz | 58.9 Hz | +24.0% | 11.6% | 11.6% | **11.6%** |
 
-Reading it honestly: toolhead-to-toolhead differences are small (a 5 g
-difference on a ~300 g head is ~1.5% of moving mass -> `1/sqrt(1-0.015) - 1` =
-+0.76% of frequency; the earlier "~0.4%" sentence was wrong arithmetic), so the
-per-head store is for unit variation and wear.  The larger effect IN THIS MODEL
-is the swap phase (carriage without a toolhead) - but no wall is printed while a
-swap happens, the module does not try to shape that phase, and whether a swap
-matters at all depends on the toolhead share (weigh the carriage and one
-toolhead on the real printer).
+Toolhead-to-toolhead differences are small. A 5 g difference on a ~300 g head is
+~1.5% of moving mass, which is `1/sqrt(1-0.015) - 1` = +0.76% of frequency (an
+earlier version of this page said ~0.4%; that was wrong arithmetic), so the
+per-head store is for unit variation and wear. The swap phase (carriage without
+a toolhead) is the larger effect in this model. No wall is printed while a swap
+happens, the module does not try to shape that phase, and how much a swap
+matters depends on the toolhead share, which needs the carriage and one
+toolhead weighed on the real printer.
 
 ## 3. What the module does across a print
 
@@ -83,18 +83,18 @@ Re-selecting the head that is already applied is a no-op (no extra update).
 
 ## 4. The same thing through the real firmware class
 
-`python3 -m unittest tests.test_real_class -v` (7 tests)
+`python3 -m unittest tests.test_real_class -v` (8 tests)
 
 `tests/test_real_class.py` imports `firmware_refs/input_shaper.py` as
 `u1klipper.input_shaper`, stubs `chelper` (FFI) and the stepper, and drives the
 real `InputShaper`:
 
 - `connect()` loads the stock shaper (54.0 / 47.5 Hz) from the config;
-- a tool change pushes the active head's impulse response to the FFI - the test
-  compares the recorded `(axis, n, A, T)` with `shaper_defs` for that head;
+- a tool change pushes the active head's impulse response to the FFI, and the
+  test compares the recorded `(axis, n, A, T)` with `shaper_defs` for that head;
 - `input_shaper._config` and `update_snapmaker_config_file()` are never
   touched by a tool change (0 calls);
-- with the FFI rejecting a shaper (what `set_shaper_kinematics()` does on a bad
+- when the FFI rejects a shaper (what `set_shaper_kinematics()` does on a bad
   parameter), the firmware raises and the module reverts to the stock shaper.
 
 ## 5. Ringing tower G-code
@@ -106,43 +106,44 @@ wrote examples/ringing_tower_4head.gcode (4061 lines, 124172 bytes)
 OK: fits the U1 envelope (0..270 mm, T0..T3, <=300 C nozzle, <=100 C bed)
 ```
 
-What the print does: homes, heats the bed, `SET_VELOCITY_LIMIT ACCEL=8000
+What the print does: it homes, heats the bed, sets `SET_VELOCITY_LIMIT ACCEL=8000
 ACCEL_TO_DECEL=8000 SQUARE_CORNER_VELOCITY=1` (a sharp corner is the impulse the
-ripple comes from), part cooling `M106 S255`, a prime line with T0 at the front
-of the bed (`; prime line` ... `; end prime line`, 2.25 mm of filament), then
-four 12 x 12 mm single-wall towers, one per toolhead, 40 mm tall, 120 mm/s,
-Z lifted to 50 mm before each travel between towers, a retract (`G1 E-0.8`)
-before each travel and an unretract at the next tower, and each head heated
-(`M109 S210 Tn`) only right before its own tower and switched off (`M104 S0 Tn`)
-after it - the other three nozzles are not sitting hot for minutes.  Fan off
-(`M106 S0`), every heater and the bed off at the end.
+ripple comes from), turns part cooling on with `M106 S255`, and prints a prime
+line with T0 at the front of the bed (`; prime line` ... `; end prime line`,
+2.25 mm of filament). Then four 12 x 12 mm single-wall towers, one per toolhead,
+40 mm tall, at 120 mm/s. Z lifts to 50 mm before each travel between towers, a
+retract (`G1 E-0.8`) comes before each travel with an unretract at the next
+tower, and each head is heated (`M109 S210 Tn`) only right before its own tower
+and switched off (`M104 S0 Tn`) after it, so the other three nozzles are not
+sitting hot for minutes. At the end the fan (`M106 S0`), every heater and the
+bed are off.
 
 `--shaper-off` adds `SET_INPUT_SHAPER SHAPER_FREQ_X=0 SHAPER_FREQ_Y=0` before the
-print and a restore line after it: the stock shaper suppresses the very ripple
-this print measures (the table in section 1: 8-17% residual near stock), so a
-test print with shaping active under-reads the amplitude.  Note that
-`SET_INPUT_SHAPER` persists into `input_shaper.json` (it writes the 0 and then
-the restore values), and that per-head entries must not be active during the
-test (measure first, or set `dry_run: True`).
+print and a restore line after it. The stock shaper suppresses the very ripple
+this print measures (section 1: 8-17% residual near stock), so a test print
+with shaping active under-reads the amplitude. `SET_INPUT_SHAPER` persists into
+`input_shaper.json` (it writes the 0 and then the restore values), and per-head
+entries must not be active during the test: measure first, or set
+`dry_run: True`.
 
 The validator checks bed/Z bounds, T0..T3 only, nozzle <= 300 C, bed <= 100 C,
-a negative temperature, no extrusion before `M109` (and a head cooled with
-`M104 S0 Tn` is no longer heated), `SET_VELOCITY_LIMIT` with a positive `ACCEL=`,
-`ACCEL_TO_DECEL=` and a `SQUARE_CORNER_VELOCITY=` that is not soft, a positive
-feedrate on every move, at least one extruding move, a fan command and a fan-off,
-heaters off at the end, and a segment-vs-tower collision test (a travel at a Z
-below a tower that is already printed cannot cross its footprint).  `generate()`
-rejects a non-positive speed, accel, height, layer or tower size, a negative
-temperature and a non-positive restore frequency, and the CLI exits with
-`error: ...` instead of writing a file that cannot print.
+a negative temperature, no extrusion before `M109` (a head cooled with
+`M104 S0 Tn` no longer counts as heated), `SET_VELOCITY_LIMIT` with a positive
+`ACCEL=`, `ACCEL_TO_DECEL=` and a `SQUARE_CORNER_VELOCITY=` that is not soft, a
+positive feedrate on every move, at least one extruding move, a fan command and
+a fan-off, heaters off at the end, and a segment-vs-tower collision test (a
+travel at a Z below a tower that is already printed cannot cross its
+footprint). `generate()` rejects a non-positive speed, accel, height, layer or
+tower size, a negative temperature and a non-positive restore frequency, and
+the CLI exits with `error: ...` instead of writing a file that cannot print.
 
-Two things the measurement depends on that are not in the file: the ROI must
-cover the straight middle of a wall (at 120 mm/s and 8000 mm/s^2 the head needs
-v^2/2a = 0.9 mm to reach full speed after the corner - 7% of a 12 mm wall), and
-the photo must be straight on, ripple left-to-right (the analyzer reads the
-image x axis; see README step 4).
+Two things the measurement depends on are not in the file. The ROI must cover
+the straight middle of a wall: at 120 mm/s and 8000 mm/s^2 the head needs
+v^2/2a = 0.9 mm to reach full speed after the corner, 7% of a 12 mm wall. And
+the photo must be straight on, with the ripple left to right, because the
+analyzer reads the image x axis (see README step 4).
 
-### What the file will actually do
+### What the file will do
 
 `python3 tools/gcode_stats.py examples/ringing_tower_4head.gcode`:
 
@@ -158,16 +159,16 @@ total: 4.284 g, motion time ~372.7 s (6.21 min, acceleration ignored)  |  prime 
 
 The simulator reads both extrusion modes: absolute (`M82`, Klipper's default
 when a file has neither M82 nor M83) and relative (`M83`, what the tower file
-emits), where each head's extrusion is the delta of its own E position.  The
-prime-line section is reported separately (it is not a tower wall), pure
-retract/unretract moves (E only, no XY) are not counted as extruding moves, and
+emits), where each head's extrusion is the delta of its own E position. The
+prime-line section is reported separately since it is not a tower wall. Pure
+retract/unretract moves (E only, no XY) are not counted as extruding moves.
 G90/G91/G92 are honoured the way Klipper does it: G90/G91 also switch the
 extrusion mode, `G92 E<n>` moves the E position, and a relative move advances
-it.  Arcs (G2/G3) are skipped, not simulated.
+it. Arcs (G2/G3) are skipped, not simulated.
 
 ## 6. Photo analyzer accuracy (synthetic ringing photos)
 
-`python3 tools/analyzer_accuracy.py` - ripple of known frequency drawn at
+`python3 tools/analyzer_accuracy.py`. Ripple of known frequency drawn at
 0.05 mm/px, 120 mm/s, gaussian noise sigma = 6 (0-255), lighting gradient:
 
 | true Hz | recovered Hz | error | ripple px | confidence |
@@ -180,16 +181,16 @@ it.  Arcs (G2/G3) are skipped, not simulated.
 | 61 | 61.16 | +0.26% | 39.24 | 0.91 |
 | 64 | 64.16 | +0.25% | 37.41 | 0.91 |
 
-worst absolute error **0.29%** across 44-64 Hz.  The detrend is two passes: a
+Worst absolute error **0.29%** across 44-64 Hz. The detrend is two passes: a
 linearly detrended first pass estimates the period, then the moving-average
 window is ~1.5 ripple periods instead of n/6 pixels, so the window follows the
-ripple rather than the ROI width.  (The first version, window n/8, had a +0.6%
+ripple instead of the ROI width. (The first version, window n/8, had a +0.6%
 bias; n/6 brought it to 0.34%; the period-tied window brings it to 0.29%.)
 
-What the analyzer refuses to answer - a reading is `unreliable` (exit code 2, no
-shaper recommendation) when the autocorrelation peak is below 0.20, when the ROI
-holds fewer than 3 ripple cycles, or when the frequency falls outside the
-plausible 5-400 Hz range.  On `docs/synth_54hz.png` (44 px ripple):
+A reading is `unreliable` (exit code 2, no shaper recommendation) when the
+autocorrelation peak is below 0.20, when the ROI holds fewer than 3 ripple
+cycles, or when the frequency falls outside the plausible 5-400 Hz range. On
+`docs/synth_54hz.png` (44 px ripple):
 
 | ROI width | result |
 |---|---|
@@ -201,8 +202,8 @@ plausible 5-400 Hz range.  On `docs/synth_54hz.png` (44 px ripple):
 
 Before that guard the 120 px strip reported 1200 Hz with confidence 0.93 and
 recommended `SHAPER_FREQ=1200`: on a ROI shorter than 3 periods the 44 px peak
-is outside the search window and the picker locked onto lag 2.  `recommend()`
-now also returns nothing outside 5-400 Hz.
+is outside the search window and the picker locked onto lag 2. `recommend()` now
+also returns nothing outside 5-400 Hz.
 
 The same command prints what a real photo does to the number:
 
@@ -215,23 +216,24 @@ stress on 54.0 Hz (seed 5):
 
 The scale (`--mm-per-px`) is the dominant error source on a real photo: a 2%
 scale error is a 2% frequency error, and a 0.8x perspective squeeze with the
-wrong scale reads 67.62 Hz for a 54 Hz ripple - put a ruler in the frame.  A
-5 px horizontal blur moves the estimate by 0.17%.  A reading within 2% of the
-stock shaper gets a note in `recommend` saying the stock setting already
-covers that head.
+wrong scale reads 67.62 Hz for a 54 Hz ripple. Put a ruler in the frame. A 5 px
+horizontal blur moves the estimate by 0.17%. A reading within 2% of the stock
+shaper gets a note in `recommend` saying the stock setting already covers that
+head.
 
-**What the synthetic does and does not prove.**  `make_synthetic_ringing.py`
-draws a sinusoid at the `v/lambda` relation the analyzer inverts, plus noise,
-a lighting gradient, and (with `decay_px`, used by the test
-`test_corner_excited_decaying_wall_is_measured`) an exponentially decaying
-envelope like a corner-excited wall.  It has no perspective, no JPEG artefacts,
-no layer lines and no speed ramp.  **0.29% is pipeline self-consistency, not
-evidence for a real photo of a U1 wall** - the real number is the first thing
-the sponsorship buys.
+### What the synthetic proves
+
+`make_synthetic_ringing.py` draws a sinusoid at the `v/lambda` relation the
+analyzer inverts, plus noise, a lighting gradient, and (with `decay_px`, used
+by the test `test_corner_excited_decaying_wall_is_measured`) an exponentially
+decaying envelope like a corner-excited wall. It has no perspective, no JPEG
+artefacts, no layer lines and no speed ramp. The 0.29% figure measures the
+pipeline against itself. It says nothing yet about a real photo of a U1 wall;
+the first real number is what the sponsorship buys.
 
 The browser page (`docs/analyzer.html`, canvas + vanilla JS, no upload) runs the
 same math and shows the same numbers on `docs/synth_54hz.png`: 54.1 Hz (54.09
-before rounding), 44.37 px, 0.90.  That comparison was made by hand in a
+before rounding), 44.37 px, 0.90. That comparison was made by hand in a
 browser; no command in this repository drives the page.
 
 ## 7. Test suite

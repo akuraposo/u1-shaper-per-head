@@ -5,7 +5,7 @@ Everything here is on screen from the terminal in this repo. Record 1280x720 or
 
 | Time | On screen | Caption |
 |---|---|---|
-| 0-8 s | `docs/cover.png` | U1 ShaperPerHead - one input shaper per toolhead |
+| 0-8 s | `docs/cover.png` | U1 ShaperPerHead: one input shaper per toolhead |
 | 8-20 s | open `firmware_refs/input_shaper.py` at lines 12-24 and 218-223 | Stock firmware: one axis_x/axis_y shaper for all four heads; `SET_INPUT_SHAPER` rewrites the global file on every call |
 | 20-38 s | `python3 tools/demo_trace.py` | T0..T3 switch four different shapers; 0 writes to the global file |
 | 38-52 s | `python3 tools/residual_table.py` | A head at 46 Hz keeps 13.5% of its vibration under the stock shaper, 0.0% under its own |
