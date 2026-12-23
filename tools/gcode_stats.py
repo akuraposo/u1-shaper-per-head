@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Simulate a U1 G-code file and print what it will actually do.
+"""Simulate a U1 G-code file and print what it will do.
 
 Checks the ringing tower (or any simple G-code) without a printer:
 

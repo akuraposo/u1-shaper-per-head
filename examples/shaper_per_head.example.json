@@ -1,7 +1,7 @@
 {
   "format": 1,
   "example": true,
-  "note": "PLACEHOLDER VALUES - not measured on a printer. Measure each toolhead with tools/ringing_tower.py + tools/ringing_analyzer.py (or SHAPER_CALIBRATE with an accelerometer) and write the real numbers with SET_HEAD_SHAPER. Heads without an entry keep the stock shaper (fallback: global). The optional stock block pins the fallback shaper (remove it to use the shaper the printer has at boot).",
+  "note": "PLACEHOLDER VALUES: not measured on a printer. Measure each toolhead with tools/ringing_tower.py + tools/ringing_analyzer.py (or SHAPER_CALIBRATE with an accelerometer) and write the real numbers with SET_HEAD_SHAPER. Heads without an entry keep the stock shaper (fallback: global). The optional stock block pins the fallback shaper (remove it to use the shaper the printer has at boot).",
   "heads": {
     "0": {
       "x": {

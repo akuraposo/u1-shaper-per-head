@@ -16,7 +16,7 @@
 #   klippy/kinematics/extruder.py:1317 and :1817
 #       self.printer.send_event("extruder:activate_extruder")
 #
-# Why not just call SET_INPUT_SHAPER from the T0..T3 macros
+# Why not call SET_INPUT_SHAPER from the T0..T3 macros
 # ---------------------------------------------------------
 # cmd_SET_INPUT_SHAPER() ends with self._save_input_shaper_params()
 # (klippy/extras/input_shaper.py:223), which rewrites the global
@@ -267,7 +267,7 @@ class HeadShaper:
                 return 0
             tail = name[len('extruder'):] if isinstance(name, str) and name.startswith('extruder') else ''
             if not tail.isdigit():
-                # Never guess: applying T0's shaper to an unknown head would be
+                # Do not guess. Applying T0's shaper to an unknown head would be
                 # reported as "applied" while it is the wrong one.
                 logging.warning('u1_head_shaper: cannot tell which toolhead extruder %r is '
                                 '(no extruder_index / extruder_num)', name)

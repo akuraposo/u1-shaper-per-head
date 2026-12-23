@@ -236,7 +236,7 @@ little or no ripple. `--shaper-off` emits
 `SET_INPUT_SHAPER SHAPER_FREQ_X=0 SHAPER_FREQ_Y=0` before the print and
 `SET_INPUT_SHAPER SHAPER_TYPE_X=mzv SHAPER_FREQ_X=54 SHAPER_TYPE_Y=mzv SHAPER_FREQ_Y=47.5`
 after it (`--restore-x/--restore-y/--restore-type` change the restore line).
-Note that `SET_INPUT_SHAPER` persists into `input_shaper.json`
+`SET_INPUT_SHAPER` persists into `input_shaper.json`
 (`input_shaper.py:223`): it writes the 0 and then the restore values, so write
 down your own calibrated values first if they differ from the stock 54 / 47.5.
 

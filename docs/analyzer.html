@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#eff1ec">
-<title>Ringing tower analyzer — U1 ShaperPerHead</title>
+<title>Ringing tower analyzer · U1 ShaperPerHead</title>
 <link rel="preload" href="fonts/archivo-var-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/plex-mono-400-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
@@ -191,17 +191,17 @@
 
 <main>
   <h1>Ringing tower analyzer</h1>
-  <p class="lede">Load a photo of one tower wall, drag a strip across the ripple, and read the toolhead's ringing frequency. The number becomes the <span class="mono">SET_HEAD_SHAPER</span> line below it. Nothing is uploaded — the image stays in this page.</p>
+  <p class="lede">Load a photo of one tower wall, drag a strip across the ripple, and read the toolhead's ringing frequency. The number becomes the <span class="mono">SET_HEAD_SHAPER</span> line below it. Nothing is uploaded. The image stays in this page.</p>
 
   <div class="bench">
     <section class="specimen" aria-label="Photo and strip">
       <div class="well" id="well">
-        <p class="empty" id="empty"><strong>Drop a photo of the tower wall</strong>, or choose a file below. The strip is the band the measurement averages over — put it on a wall face, not on the background.</p>
+        <p class="empty" id="empty"><strong>Drop a photo of the tower wall</strong>, or choose a file below. The strip is the band the measurement averages over. Put it on a wall face, not on the background.</p>
         <canvas id="photo" role="img" aria-label="Loaded tower wall photo with the measurement strip drawn on it" hidden></canvas>
       </div>
 
       <div class="group">
-        <p class="glabel">Photo <span>— a photo from disk, or one of the two synthetic samples</span></p>
+        <p class="glabel">Photo <span>· a photo from disk, or one of the two synthetic samples</span></p>
         <div class="row">
           <label class="btn file-btn">Choose photo…
             <input type="file" id="file" accept="image/*">
@@ -212,7 +212,7 @@
       </div>
 
       <div class="group">
-        <p class="glabel">Print and scale <span>— speed of the tower wall, and millimetres per pixel of the photo</span></p>
+        <p class="glabel">Print and scale <span>· speed of the tower wall, and millimetres per pixel of the photo</span></p>
         <div class="row fill">
           <label class="field">Speed, mm/s
             <input type="number" id="speed" value="120" min="1" step="1" inputmode="decimal">
@@ -224,7 +224,7 @@
       </div>
 
       <div class="group">
-        <p class="glabel">Strip on the photo <span>— drag on the photo, or type pixels</span></p>
+        <p class="glabel">Strip on the photo <span>· drag on the photo, or type pixels</span></p>
         <div class="row fill">
           <label class="field roi">x0 <input type="number" id="x0" value="40" step="1"></label>
           <label class="field roi">y0 <input type="number" id="y0" value="60" step="1"></label>
@@ -276,7 +276,7 @@
           <button class="copy" id="copy" type="button" disabled>Copy</button>
         </div>
         <span class="copied" id="copied" aria-live="polite"></span>
-        <p class="cmdhint" id="cmdhint">First time for this head? <span class="mono">SET_HEAD_SHAPER</span> refuses a new head with only one axis — measure the other face too, or add <span class="mono">SHAPER_FREQ=…</span> to give both axes the same value.</p>
+        <p class="cmdhint" id="cmdhint">First time for this head? <span class="mono">SET_HEAD_SHAPER</span> refuses a new head with only one axis: measure the other face too, or add <span class="mono">SHAPER_FREQ=…</span> to give both axes the same value.</p>
       </div>
     </section>
   </div>
@@ -422,7 +422,7 @@
   function analyze() {
     if (!state.gray) return;
     var prof = profile(roi());
-    if (!prof) { msg("The strip is too small.", "Strip is too small", "Drag a wider band across the wall — at least 16 px wide and 4 px tall."); return; }
+    if (!prof) { msg("The strip is too small.", "Strip is too small", "Drag a wider band across the wall, at least 16 px wide and 4 px tall."); return; }
     var per = periodFromProfile(prof);
     var energy = 0, i;
     for (i = 0; i < per.sig.length; i++) energy += per.sig[i] * per.sig[i];
@@ -433,8 +433,8 @@
     var cycles = per.lag > 0 ? prof.length / per.lag : 0;
     var reasons = [];
     if (!(per.conf >= 0.2)) reasons.push("confidence " + per.conf.toFixed(2) + " is below 0.20");
-    if (!(cycles >= MIN_CYCLES)) reasons.push("only " + Math.floor(cycles) + " ripple cycles in the strip (need 3) — drag a wider strip");
-    if (!(freq >= FREQ_MIN && freq <= FREQ_MAX)) reasons.push(freq.toFixed(1) + " Hz is outside the plausible " + FREQ_MIN + "–" + FREQ_MAX + " Hz range");
+    if (!(cycles >= MIN_CYCLES)) reasons.push("only " + Math.floor(cycles) + " ripple cycles in the strip (need 3); drag a wider strip");
+    if (!(freq >= FREQ_MIN && freq <= FREQ_MAX)) reasons.push(freq.toFixed(1) + " Hz is outside the plausible " + FREQ_MIN + "-" + FREQ_MAX + " Hz range");
     var reliable = reasons.length === 0;
     state.result = { sig: per.sig, ac: per.ac, lag: per.lag, conf: per.conf, lambda: lambda, freq: freq,
                      reliable: reliable, reason: reasons.join("; "), cycles: cycles };
@@ -458,7 +458,7 @@
     } else {
       el.status.className = "status warn";
       el.statusLine.textContent = "No clear ripple";
-      el.statusSub.textContent = (r.reason || ("confidence " + r.conf.toFixed(2) + " is below 0.20")) + " — don't store this number.";
+      el.statusSub.textContent = (r.reason || ("confidence " + r.conf.toFixed(2) + " is below 0.20")) + ". Don't store this number.";
       el.cmd.textContent = "\u2014 (no recommendation: reading unreliable)";
       $("copy").disabled = true;
     }

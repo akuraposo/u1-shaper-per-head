@@ -1,4 +1,4 @@
-"""Tests for u1_head_shaper.py — run with: python3 -m unittest discover -s tests -v
+"""Tests for u1_head_shaper.py. Run with: python3 -m unittest discover -s tests -v
 
 No printer and no Klipper installation needed: the fake printer below mirrors
 the API the module touches, and shaper impulse responses come from the real
