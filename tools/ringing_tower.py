@@ -7,6 +7,19 @@ wavelength along the wall is  lambda = speed / frequency.  Photograph the four
 walls, run tools/ringing_analyzer.py on each wall, and you get one frequency per
 toolhead.
 
+What the generated print does: homes, heats the bed, sets ACCEL and a low
+SQUARE_CORNER_VELOCITY (so every corner is a sharp impulse), prints a prime line
+with T0, then four 12 mm single-wall towers (T0..T3) with a retract between
+towers, part cooling on, and every heater and the bed off at the end.
+
+Two things the measurement depends on (see README):
+  * the ROI must cover the straight middle of a wall - at 120 mm/s and
+    8000 mm/s^2 the head needs 0.9 mm to reach full speed after a corner;
+  * the stock shaper suppresses the ripple you are trying to measure.  Pass
+    --shaper-off to emit SET_INPUT_SHAPER SHAPER_FREQ_X=0 SHAPER_FREQ_Y=0 at
+    the top and the restore line at the end (it writes input_shaper.json -
+    note your own values first, and do not run it with per-head entries active).
+
 Why a tower and not SHAPER_CALIBRATE: SHAPER_CALIBRATE needs an ADXL345/MPU9250
 accelerometer wired to the printer.  Most U1 owners do not have one.  The tower
 needs a phone camera and a caliper.
@@ -41,17 +54,28 @@ def e_per_mm(line_width=LINE_WIDTH, layer=LAYER, filament_d=FILAMENT_D):
 
 
 def generate(speed=120.0, accel=8000.0, height=40.0, nozzle_c=210.0, bed_c=60.0,
-             layer=LAYER, tower=TOWER):
+             layer=LAYER, tower=TOWER, corner_velocity=1.0, shaper_off=False,
+             restore_x=54.0, restore_y=47.5, restore_type='mzv'):
     if speed <= 0.0:
         raise ValueError('speed must be positive (mm/s); it sets the print feedrate')
     if accel <= 0.0:
         raise ValueError('accel must be positive (mm/s^2)')
+    if layer <= 0.0:
+        raise ValueError('layer must be positive (mm)')
+    if tower <= 0.0:
+        raise ValueError('tower must be positive (mm)')
+    if corner_velocity < 0.0:
+        raise ValueError('corner_velocity must not be negative (mm/s)')
     if height < layer:
         raise ValueError('height must be at least one layer (%g mm)' % layer)
     if height > 200.0:
         raise ValueError('height above 200 mm is outside the U1 Z range (270 mm with margin)')
+    if nozzle_c < 0.0 or bed_c < 0.0:
+        raise ValueError('temperatures must not be negative')
     if nozzle_c > NOZZLE_MAX_C or bed_c > BED_MAX_C:
         raise ValueError('temperature above the U1 limits')
+    if restore_x <= 0.0 or restore_y <= 0.0:
+        raise ValueError('restore frequencies must be positive')
     layers = int(round(height / layer))
     if layers < 1:
         raise ValueError('height %g mm gives %d layers at %g mm/layer' % (height, layers, layer))
@@ -69,7 +93,22 @@ def generate(speed=120.0, accel=8000.0, height=40.0, nozzle_c=210.0, bed_c=60.0,
     add('G90')
     add('M83')
     add('M190 S%g' % bed_c)
-    add('SET_VELOCITY_LIMIT ACCEL=%g ACCEL_TO_DECEL=%g' % (accel, accel))
+    add('SET_VELOCITY_LIMIT ACCEL=%g ACCEL_TO_DECEL=%g SQUARE_CORNER_VELOCITY=%g'
+        % (accel, accel, corner_velocity))
+    add('M106 S255')  # part cooling on, the same for all four towers
+    if shaper_off:
+        add('; input shaping OFF for this test print: the stock shaper suppresses the')
+        add('; ripple this print is meant to measure (SET_INPUT_SHAPER persists the values)')
+        add('SET_INPUT_SHAPER SHAPER_FREQ_X=0 SHAPER_FREQ_Y=0')
+    add('; prime line (T0): purge and get the filament flowing before the first tower')
+    add('T0')
+    add('M109 S%g T0' % nozzle_c)
+    add('G0 Z%.3f F%g' % (0.3, f_first))
+    add('G0 X10.000 Y10.000 F%g' % f_travel)
+    add('G1 X70.000 Y10.000 E%.5f F%g' % (60.0 * e_mm, f_first * 2))
+    add('G1 E-0.8 F2400')
+    add('G0 Z2.000 F%g' % f_first)
+    add('; end prime line')
     safe_z = layers * layer + 10.0
     for t in range(HEAD_COUNT):
         x, y = X0[t], Y0
@@ -79,6 +118,7 @@ def generate(speed=120.0, accel=8000.0, height=40.0, nozzle_c=210.0, bed_c=60.0,
         add('G0 Z%.3f F%g' % (safe_z, f_first))
         add('G0 X%.3f Y%.3f F%g' % (x, y, f_travel))
         add('G0 Z%.3f F%g' % (layer, f_first))
+        add('G1 E0.8 F2400')  # undo the retract left by the prime line / previous tower
         for layer_i in range(layers):
             if layer_i:
                 add('G1 Z%.3f F%g' % ((layer_i + 1) * layer, f_first))
@@ -86,12 +126,18 @@ def generate(speed=120.0, accel=8000.0, height=40.0, nozzle_c=210.0, bed_c=60.0,
             add('G1 X%.3f Y%.3f E%.5f F%g' % (x + tower, y + tower, tower * e_mm, f_print))
             add('G1 X%.3f Y%.3f E%.5f F%g' % (x, y + tower, tower * e_mm, f_print))
             add('G1 X%.3f Y%.3f E%.5f F%g' % (x, y, tower * e_mm, f_print))
+        add('G1 E-0.8 F2400')  # retract before the travel to the next tower
         add('M104 S0 T%d' % t)
     add('; heaters off (safety)')
     for t in range(HEAD_COUNT):
         add('M104 S0 T%d' % t)
     add('M140 S0')
-    add('G0 Z%.3f F%g' % (height + 20.0, f_first))
+    add('M106 S0')
+    if shaper_off:
+        add('; restore the shaper that SET_INPUT_SHAPER overwrote in input_shaper.json')
+        add('SET_INPUT_SHAPER SHAPER_TYPE_X=%s SHAPER_FREQ_X=%g SHAPER_TYPE_Y=%s SHAPER_FREQ_Y=%g'
+            % (restore_type, restore_x, restore_type, restore_y))
+    add('G0 Z%.3f F%g' % (layers * layer + 20.0, f_first))
     add('G0 X10.000 Y10.000 F%g' % f_travel)
     add('; end of ringing tower')
     return '\n'.join(lines) + '\n'
@@ -134,9 +180,13 @@ def validate(text):
     """
     problems = []
     heated = set()
+    heater_off = set()
     active = 0
     towers = 0
+    pending_tower = False
     has_accel = False
+    has_corner = False
+    fan_on = fan_off = False
     extruding_moves = 0
     cur = {'x': None, 'y': None, 'z': None}
     printed_top = [0.0] * HEAD_COUNT
@@ -145,6 +195,7 @@ def validate(text):
         line = raw.split(';')[0].strip()
         if raw.startswith('; tower T'):
             towers += 1
+            pending_tower = True
         if not line:
             continue
         parts = line.split()
@@ -157,23 +208,51 @@ def validate(text):
                 temp = float(m.group(1))
                 if temp > NOZZLE_MAX_C:
                     problems.append('line %d: nozzle %g C above %g C' % (lineno, temp, NOZZLE_MAX_C))
-                if cmd == 'M109' and t and temp > 0:
+                if temp < 0:
+                    problems.append('line %d: nozzle temperature %g C is negative' % (lineno, temp))
+                if t and temp <= 0:
+                    # cooling a tool down means it is no longer heated: a later
+                    # extrusion on it is a cold extrusion
+                    heated.discard(int(t.group(1)))
+                    if cmd == 'M104':
+                        heater_off.add(int(t.group(1)))
+                elif cmd == 'M109' and t and temp > 0:
                     heated.add(int(t.group(1)))
         elif cmd in ('M140', 'M190'):
             m = re.search(r'S(-?\d+(?:\.\d+)?)', rest)
             if m and float(m.group(1)) > BED_MAX_C:
                 problems.append('line %d: bed %s C above %g C' % (lineno, m.group(1), BED_MAX_C))
+            if m and float(m.group(1)) < 0:
+                problems.append('line %d: bed temperature %s C is negative' % (lineno, m.group(1)))
+        elif cmd == 'M106':
+            m = re.search(r'S(\d+)', rest)
+            if m and int(m.group(1)) > 0:
+                fan_on = True
+            else:
+                fan_off = True
         elif re.fullmatch(r'T\d+', cmd):
             t = int(cmd[1:])
             if t >= HEAD_COUNT:
                 problems.append('line %d: tool T%d does not exist on the U1' % (lineno, t))
             active = t
+            pending_tower = False
         elif cmd == 'SET_VELOCITY_LIMIT':
             m = re.search(r'\bACCEL=(-?\d+(?:\.\d+)?)', rest)
             if m:
                 has_accel = True
                 if float(m.group(1)) <= 0:
                     problems.append('line %d: ACCEL=%s is not positive' % (lineno, m.group(1)))
+            if 'ACCEL_TO_DECEL=' not in rest:
+                problems.append('line %d: SET_VELOCITY_LIMIT without ACCEL_TO_DECEL=' % lineno)
+            mc = re.search(r'\bSQUARE_CORNER_VELOCITY=(-?\d+(?:\.\d+)?)', rest)
+            if mc:
+                has_corner = True
+                if float(mc.group(1)) > 5.0:
+                    problems.append('line %d: SQUARE_CORNER_VELOCITY=%s softens the corners'
+                                    % (lineno, mc.group(1)))
+            else:
+                problems.append('line %d: no SQUARE_CORNER_VELOCITY=... (a 5 mm/s corner '
+                                'softens the impulse the ripple comes from)' % lineno)
         elif _MOVE.match(line):
             words = dict((k, float(v)) for k, v in _WORD.findall(rest))
             f = words.get('F')
@@ -212,12 +291,20 @@ def validate(text):
                         printed_top[i] = max(printed_top[i], new_z)
     if not has_accel:
         problems.append('no SET_VELOCITY_LIMIT ACCEL=... (ringing amplitude would follow the printer default)')
+    if not has_corner:
+        problems.append('no SQUARE_CORNER_VELOCITY=... (corner speed follows the printer default)')
+    if pending_tower:
+        problems.append('a "; tower T" comment is not followed by a T command')
     if extruding_moves == 0:
         problems.append('no extrusion in the file (nothing would be printed)')
     if towers != HEAD_COUNT:
         problems.append('expected %d towers, found %d' % (HEAD_COUNT, towers))
+    if not fan_on:
+        problems.append('no fan command (M106 S...) - part cooling would follow the printer default')
+    if not fan_off:
+        problems.append('no fan-off (M106 S0) at the end')
     for t in range(HEAD_COUNT):
-        if not re.search(r'^M104 S0 T%d\s*$' % t, text, re.M):
+        if t not in heater_off:
             problems.append('no heater-off for T%d (M104 S0 T%d)' % (t, t))
     if not re.search(r'^M140 S0\s*$', text, re.M):
         problems.append('no bed heater-off (M140 S0)')
@@ -233,10 +320,22 @@ def main(argv=None):
     ap.add_argument('--height', type=float, default=40.0)
     ap.add_argument('--nozzle', type=float, default=210.0)
     ap.add_argument('--bed', type=float, default=60.0)
+    ap.add_argument('--shaper-off', action='store_true',
+                    help='emit SET_INPUT_SHAPER SHAPER_FREQ_X=0 SHAPER_FREQ_Y=0 before the print '
+                         'and a restore line after it (it writes input_shaper.json)')
+    ap.add_argument('--restore-x', type=float, default=54.0,
+                    help='SHAPER_FREQ_X restored by --shaper-off (default: the stock 54.0)')
+    ap.add_argument('--restore-y', type=float, default=47.5,
+                    help='SHAPER_FREQ_Y restored by --shaper-off (default: the stock 47.5)')
+    ap.add_argument('--restore-type', default='mzv', help='shaper type restored by --shaper-off')
     args = ap.parse_args(argv)
     if args.validate:
-        with open(args.validate, encoding='utf-8') as fh:
-            problems = validate(fh.read())
+        try:
+            with open(args.validate, encoding='utf-8') as fh:
+                problems = validate(fh.read())
+        except (OSError, UnicodeDecodeError) as exc:
+            print('error: %s' % exc, file=sys.stderr)
+            return 2
         if problems:
             print('INVALID:')
             for p in problems:
@@ -246,7 +345,9 @@ def main(argv=None):
         return 0
     try:
         text = generate(speed=args.speed, accel=args.accel, height=args.height,
-                        nozzle_c=args.nozzle, bed_c=args.bed)
+                        nozzle_c=args.nozzle, bed_c=args.bed,
+                        shaper_off=args.shaper_off, restore_x=args.restore_x,
+                        restore_y=args.restore_y, restore_type=args.restore_type)
     except ValueError as exc:
         print('error: %s' % exc, file=sys.stderr)
         return 2

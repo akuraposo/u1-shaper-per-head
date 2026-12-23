@@ -305,6 +305,25 @@ class RealClassTests(unittest.TestCase):
         h.activate(3)
         self.assertEqual(h.ffi_lib.calls[-2], ('x', 3) + expected_impulse('ei', 61.0))
 
+    def test_non_default_damping_ratio_reaches_the_ffi(self):
+        with open(self.path, 'w', encoding='utf-8') as fh:
+            json.dump({'format': 1, 'heads': {'2': {
+                'x': {'type': 'mzv', 'freq': 60.0, 'damping_ratio': 0.2},
+                'y': {'type': 'mzv', 'freq': 52.0, 'damping_ratio': 0.2}}}}, fh)
+        h = RealClassHarness(self.path)
+        h.ffi_lib.calls.clear()
+        h.activate(2)
+        ax, n, A, T = h.ffi_lib.calls[-2]
+        A2, T2 = SHAPER_BY_NAME['mzv'](60.0, 0.2)
+        for got, want in zip(A, A2):
+            self.assertAlmostEqual(got, want, places=5)
+        for got, want in zip(T, T2):
+            self.assertAlmostEqual(got, want, places=6)
+        self.assertEqual(h.ish.shapers[0].params.damping_ratio, 0.2)
+        A01 = list(SHAPER_BY_NAME['mzv'](60.0, 0.1)[0])
+        # damping 0.2 vs 0.1 differs in the later amplitudes (A[0] is the same)
+        self.assertNotAlmostEqual(A[1], A01[1], places=4)
+
     def test_stock_input_shaper_json_is_never_written(self):
         h = RealClassHarness(self.path)
         for head in (1, 2, 3, 0, 2):

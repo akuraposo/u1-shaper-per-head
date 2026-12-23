@@ -51,6 +51,16 @@ HEAD_MAX_INDEX = 3  # the U1 has four toolheads, T0..T3
 DEFAULT_JSON_PATH = '/home/lava/printer_data/config/shaper_per_head.json'
 
 
+def _as_float(value, axis, what):
+    """float() that refuses bools and non-numbers with a readable message."""
+    if isinstance(value, bool):
+        raise ValueError('axis %s: %s %r is a bool, not a frequency' % (axis, what, value))
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        raise ValueError('axis %s: %s %r is not a number' % (axis, what, value))
+
+
 def validate_axis_entry(axis, entry):
     """Validate one axis entry and return a clean dict."""
     if not isinstance(entry, dict):
@@ -58,30 +68,33 @@ def validate_axis_entry(axis, entry):
     shaper_type = str(entry.get('type', '')).lower()
     if shaper_type not in SHAPER_TYPES:
         raise ValueError('axis %s: unknown shaper type %r' % (axis, entry.get('type')))
-    freq = float(entry.get('freq', 0.0))
+    freq = _as_float(entry.get('freq', 0.0), axis, 'freq')
     # freq 0 is not a shaper: InputShaperParams.get_shaper() returns the "none"
     # shaper for it (input_shaper.py:53-54), which silently disables shaping on
     # that axis.  A stored entry must carry a real frequency.
     if not (0.0 < freq <= FREQ_MAX):
         raise ValueError('axis %s: freq %r must be > 0 and <= %g (0 would disable '
                          'shaping on that axis)' % (axis, freq, FREQ_MAX))
-    damping = float(entry.get('damping_ratio', 0.1))
+    damping = _as_float(entry.get('damping_ratio', 0.1), axis, 'damping_ratio')
     if not (0.0 <= damping < 1.0):
         raise ValueError('axis %s: damping_ratio %r outside 0..1' % (axis, damping))
     return {'type': shaper_type, 'freq': freq, 'damping_ratio': damping}
 
 
-def load_file(path):
-    """Read shaper_per_head.json -> ({head_index: {'x': .., 'y': ..}}, stock or None).
+KNOWN_TOP = ('format', 'note', 'heads', 'stock')
 
-    `stock` is an optional {"x": {...}, "y": {...}} block: the shaper the module
-    falls back to for heads without an entry.  Without it the module uses the
-    live shaper it sees at klippy:ready (the printer's stock calibration).
-    Pin it when SHAPER_CALIBRATE has overwritten input_shaper.json, because the
-    firmware's SHAPER_CALIBRATE calls SET_INPUT_SHAPER and that persists the
-    measured head into the global file (input_shaper.py:223).
 
-    Malformed heads are logged and skipped, never fatal.
+def load_document(path):
+    """Read shaper_per_head.json -> (heads, stock, extra, raw_heads).
+
+    heads      validated {head_index: {'x': .., 'y': ..}}
+    stock      validated optional stock block, or None
+    extra      unknown top-level keys (example, notes, ...) - kept so a save
+               does not throw away somebody's metadata
+    raw_heads  the heads mapping as it was on disk, invalid entries included, so
+               a save does not silently delete a head it could not parse
+
+    One bad head is logged and skipped; it never takes the whole table down.
     """
     # utf-8-sig: a file re-saved by Notepad/other Windows editors carries a BOM,
     # which plain utf-8 json.load rejects (the whole table would be dropped).
@@ -109,14 +122,35 @@ def load_file(path):
             if not isinstance(value, dict):
                 raise ValueError('head entry must be an object')
             heads[idx] = {axis: validate_axis_entry(axis, value[axis]) for axis in AXES}
-        except (KeyError, ValueError) as exc:
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
             logging.warning('u1_head_shaper: ignoring head %s: %s', key, exc)
     stock = None
     if isinstance(raw.get('stock'), dict):
         try:
             stock = {axis: validate_axis_entry(axis, raw['stock'][axis]) for axis in AXES}
-        except (KeyError, ValueError) as exc:
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
             logging.warning('u1_head_shaper: ignoring stock block: %s', exc)
+    if 'heads' in raw:
+        extra = {k: v for k, v in raw.items() if k not in KNOWN_TOP}
+    else:
+        extra = {}
+    raw_heads = {str(k): v for k, v in src.items() if k != 'stock'}
+    return heads, stock, extra, raw_heads
+
+
+def load_file(path):
+    """Read shaper_per_head.json -> ({head_index: {'x': .., 'y': ..}}, stock or None).
+
+    `stock` is an optional {"x": {...}, "y": {...}} block: the shaper the module
+    falls back to for heads without an entry.  Without it the module uses the
+    live shaper it sees at klippy:ready (the printer's stock calibration).
+    Pin it when SHAPER_CALIBRATE has overwritten input_shaper.json, because the
+    firmware's SHAPER_CALIBRATE calls SET_INPUT_SHAPER and that persists the
+    measured head into the global file (input_shaper.py:223).
+
+    Malformed heads are logged and skipped, never fatal.
+    """
+    heads, stock, _extra, _raw = load_document(path)
     return heads, stock
 
 
@@ -138,6 +172,9 @@ class HeadShaper:
         self.dry_run = config.getboolean('dry_run', False)
         self.heads = {}
         self.stock_override = None  # optional "stock" block from the JSON
+        self.extra = {}             # unknown top-level keys, written back on save
+        self.raw_heads = {}         # heads as read from disk (invalid ones kept)
+        self.load_failed = False    # True while the JSON cannot be read
         self.boot_global_params = None  # snapshot of the stock shaper at ready
         self.global_params = None   # active fallback stock shaper, per axis
         self.active = None          # active head index (int) or None
@@ -158,13 +195,25 @@ class HeadShaper:
 
     def _load_heads(self):
         try:
-            self.heads, self.stock_override = load_file(self.json_path)
+            heads, stock, extra, raw_heads = load_document(self.json_path)
         except FileNotFoundError:
             self.heads, self.stock_override = {}, None
+            self.extra, self.raw_heads = {}, {}
+            self.load_failed = False
             logging.info('u1_head_shaper: %s not found, no per-head shaper yet', self.json_path)
+            return
         except Exception as exc:
-            self.heads, self.stock_override = {}, None
-            logging.warning('u1_head_shaper: cannot read %s: %s', self.json_path, exc)
+            # Keep whatever is already in memory.  Wiping self.heads here would let
+            # the next SET_HEAD_SHAPER rewrite the file from an empty table and
+            # silently delete every other head's calibration.
+            self.load_failed = True
+            logging.warning('u1_head_shaper: cannot read %s: %s - keeping %d head(s) from before; '
+                            'SET_HEAD_SHAPER is refused until the file is fixed',
+                            self.json_path, exc, len(self.heads))
+            return
+        self.heads, self.stock_override = heads, stock
+        self.extra, self.raw_heads = extra, raw_heads
+        self.load_failed = False
 
     def _snapshot_global(self):
         ish = self._input_shaper()
@@ -191,10 +240,22 @@ class HeadShaper:
         if idx is None:
             idx = getattr(extruder, 'extruder_num', None)
         if idx is None:
-            name = getattr(extruder, 'name', 'extruder')
-            tail = name[len('extruder'):] if name.startswith('extruder') else ''
-            idx = int(tail) if tail.isdigit() else 0
-        return int(idx)
+            name = getattr(extruder, 'name', None)
+            if name == 'extruder':
+                return 0
+            tail = name[len('extruder'):] if isinstance(name, str) and name.startswith('extruder') else ''
+            if not tail.isdigit():
+                # Never guess: applying T0's shaper to an unknown head would be
+                # reported as "applied" while it is the wrong one.
+                logging.warning('u1_head_shaper: cannot tell which toolhead extruder %r is '
+                                '(no extruder_index / extruder_num)', name)
+                return None
+            idx = int(tail)
+        idx = int(idx)
+        if idx < 0 or idx > HEAD_MAX_INDEX:
+            logging.warning('u1_head_shaper: extruder index %d is outside 0..%d', idx, HEAD_MAX_INDEX)
+            return None
+        return idx
 
     def _live_params(self):
         ish = self._input_shaper()
@@ -216,6 +277,10 @@ class HeadShaper:
 
         Updates the shaper objects and calls _update_input_shaping() only.
         _save_input_shaper_params() is intentionally never called.
+
+        Everything that can raise (params.get_shaper() on a bad value, the FFI
+        update) is inside the try, and the previous shaper state is restored on
+        failure so a half-written pair is never left behind.
         """
         ish = self._input_shaper()
         if ish is None:
@@ -224,24 +289,49 @@ class HeadShaper:
         if self.dry_run:
             logging.info('u1_head_shaper: dry_run, would apply %s (%s)', target, reason)
             return True
+        snapshot = []
         for shaper in ish.shapers:
-            entry = target.get(shaper.axis.lower())
-            if entry is None:
-                continue
-            params = shaper.params
-            params.shaper_type = entry['type']
-            params.shaper_freq = float(entry['freq'])
-            params.damping_ratio = float(entry.get('damping_ratio', 0.1))
-            shaper.n, shaper.A, shaper.T = params.get_shaper()
+            p = shaper.params
+            snapshot.append((shaper, p.shaper_type, p.shaper_freq, p.damping_ratio,
+                             getattr(shaper, 'n', None), getattr(shaper, 'A', None),
+                             getattr(shaper, 'T', None), getattr(shaper, 'saved', None)))
         try:
+            for shaper in ish.shapers:
+                entry = target.get(shaper.axis.lower())
+                if entry is None:
+                    continue
+                params = shaper.params
+                params.shaper_type = entry['type']
+                params.shaper_freq = float(entry['freq'])
+                params.damping_ratio = float(entry.get('damping_ratio', 0.1))
+                shaper.n, shaper.A, shaper.T = params.get_shaper()
+                # The firmware's failure path calls disable_shaping(), which stores
+                # the previous impulse in shaper.saved; a later enable_shaping()
+                # would restore that rejected impulse.  We just recomputed n/A/T.
+                if hasattr(shaper, 'saved'):
+                    shaper.saved = None
             ish._update_input_shaping()
         except Exception:
             logging.exception('u1_head_shaper: shaper update failed (%s)', reason)
+            self._restore_snapshot(snapshot)
             if revert_on_error and self.global_params is not None:
                 self._restore_global(reason + ': revert')
             return False
         logging.info('u1_head_shaper: applied %s (%s)', target, reason)
         return True
+
+    @staticmethod
+    def _restore_snapshot(snapshot):
+        for shaper, stype, sfreq, sdamp, n, A, T, saved in snapshot:
+            try:
+                p = shaper.params
+                p.shaper_type, p.shaper_freq, p.damping_ratio = stype, sfreq, sdamp
+                shaper.n, shaper.A, shaper.T = n, A, T
+                if hasattr(shaper, 'saved'):
+                    shaper.saved = saved
+            except Exception:
+                logging.exception('u1_head_shaper: could not restore shaper %s',
+                                  getattr(shaper, 'axis', '?'))
 
     def _restore_global(self, reason):
         if self.global_params is None:
@@ -250,6 +340,30 @@ class HeadShaper:
         if ok:
             self.applied = None
         return ok
+
+    def _refresh_global(self):
+        """Re-resolve the fallback (stock) shaper.
+
+        With a pinned "stock" block that block is the fallback.  Without one the
+        fallback is whatever the printer's input_shaper holds while no per-head
+        shaper is applied - so a SHAPER_CALIBRATE or a macro SET_INPUT_SHAPER is
+        picked up on RELOAD_HEAD_SHAPER instead of being silently undone the
+        next time an uncalibrated head is selected.
+        """
+        if self.stock_override is not None:
+            self.global_params = self.stock_override
+            return
+        live = self._snapshot_global()
+        if live is None:
+            return
+        if self.applied is not None:
+            entry = self.heads.get(self.applied)
+            if entry is None or not self._live_matches(entry):
+                # somebody else changed the live shaper (SHAPER_CALIBRATE, macro)
+                self.applied = None
+        if self.applied is None:
+            self.boot_global_params = live
+            self.global_params = live
 
     # ---- events ----------------------------------------------------------
     def _on_ready(self):
@@ -316,13 +430,26 @@ class HeadShaper:
 
     # ---- persistence -----------------------------------------------------
     def _save_heads(self):
-        data = {
-            'format': 1,
-            'note': 'One input shaper per Snapmaker U1 toolhead. Written by u1_head_shaper.py',
-            'heads': {str(k): {'x': v['x'], 'y': v['y']} for k, v in sorted(self.heads.items())},
-        }
+        heads_out = {}
+        # keep heads we could not parse (and any head we never loaded) so a save
+        # does not throw away the user's file content
+        for key, value in self.raw_heads.items():
+            try:
+                if int(key) in self.heads:
+                    continue
+            except (TypeError, ValueError):
+                pass
+            heads_out[key] = value
+        for k, v in sorted(self.heads.items()):
+            heads_out[str(k)] = {'x': v['x'], 'y': v['y']}
+        data = dict(self.extra)
+        data.setdefault('format', 1)
+        data.setdefault('note', 'One input shaper per Snapmaker U1 toolhead. Written by u1_head_shaper.py')
+        data['heads'] = heads_out
         if self.stock_override:
             data['stock'] = self.stock_override
+        else:
+            data.pop('stock', None)
         directory = os.path.dirname(os.path.abspath(self.json_path)) or '.'
         os.makedirs(directory, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=directory, prefix='.shaper_per_head.', suffix='.json')
@@ -330,6 +457,15 @@ class HeadShaper:
             with os.fdopen(fd, 'w', encoding='utf-8') as fh:
                 json.dump(data, fh, indent=2, sort_keys=True)
                 fh.write('\n')
+            # mkstemp creates 0600; keep the file readable by the web UI / editors
+            try:
+                mode = os.stat(self.json_path).st_mode & 0o777
+            except OSError:
+                mode = 0o644
+            try:
+                os.chmod(tmp, mode)
+            except OSError:
+                pass
             os.replace(tmp, self.json_path)
         except BaseException:
             try:
@@ -346,6 +482,8 @@ class HeadShaper:
                  'live: %s' % (self._live_params(),),
                  'stock: %s' % (self.global_params,),
                  'stored: %s' % (sorted(self.heads),)]
+        if self.load_failed:
+            lines.append('file: UNREADABLE (%s) - SET_HEAD_SHAPER refused until it is fixed' % self.json_path)
         for idx in sorted(self.heads):
             lines.append('  T%d: %s' % (idx, self.heads[idx]))
         gcmd.respond_info('\n'.join(lines))
@@ -357,6 +495,9 @@ class HeadShaper:
         head = gcmd.get_int('HEAD', None, minval=0, maxval=HEAD_MAX_INDEX)
         if head is None:
             raise gcmd.error('SET_HEAD_SHAPER needs HEAD=0..%d' % HEAD_MAX_INDEX)
+        if self.load_failed:
+            raise gcmd.error('SET_HEAD_SHAPER: %s could not be read - refusing to overwrite it. '
+                             'Fix the JSON (or delete it) and run RELOAD_HEAD_SHAPER.' % self.json_path)
         base_type = gcmd.get('SHAPER_TYPE', None)
         base_freq = gcmd.get_float('SHAPER_FREQ', None, minval=0., maxval=FREQ_MAX)
         base_damp = gcmd.get_float('DAMPING_RATIO', None, minval=0., maxval=0.99)
@@ -408,12 +549,17 @@ class HeadShaper:
                 gcmd.respond_info('u1_head_shaper: applied to live T%d' % head)
             else:
                 self.applied = None
+                raise gcmd.error('SET_HEAD_SHAPER: T%d was stored, but applying it to the live '
+                                 'shaper failed; the live shaper was reverted to the stock '
+                                 'shaper (see the log)' % head)
 
     cmd_RELOAD_HEAD_SHAPER_help = 'Re-read the per-head shaper JSON file'
     def cmd_RELOAD_HEAD_SHAPER(self, gcmd):
         self._load_heads()
-        if self.boot_global_params is not None or self.stock_override is not None:
-            self.global_params = self.stock_override or self.boot_global_params
+        if self.load_failed:
+            raise gcmd.error('RELOAD_HEAD_SHAPER: %s could not be read - the previous table '
+                             '(%d head(s)) is kept' % (self.json_path, len(self.heads)))
+        self._refresh_global()
         gcmd.respond_info('u1_head_shaper: loaded %d head(s): %s' % (len(self.heads), sorted(self.heads)))
         if self.active is not None:
             self._on_activate()

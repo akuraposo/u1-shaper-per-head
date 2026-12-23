@@ -9,7 +9,7 @@ automatically on every tool change.
 - **Module:** `u1_head_shaper.py` - a Klipper extra for `Snapmaker/u1-klipper`
 - **Measurement without an accelerometer:** `tools/ringing_tower.py` (4-tower test print) + `tools/ringing_analyzer.py` (photo -> Hz)
 - **Numbers:** `tools/residual_table.py` (what the stock shaper leaves on a detuned head), `tools/mass_sensitivity.py` (how much a mass change moves the resonance)
-- **Tests:** 85, stdlib only, no printer needed: `python3 -m unittest discover -s tests`
+- **Tests:** 122, stdlib only, no printer needed: `python3 -m unittest discover -s tests`
 
 ---
 
@@ -36,7 +36,9 @@ The stock U1 firmware keeps **one** input shaper for **all four** toolheads.
 ```
 
 `input_shaper.json` has one `axis_x` and one `axis_y` entry - no toolhead index.
-`klippy/kinematics/extruder.py` has no `SHAPER` reference at all. Each of the
+`klippy/kinematics/extruder.py` has no `SHAPER` reference at all
+(`grep -c SHAPER firmware_refs/extruder_excerpt.txt` = 0 - the whole 2309-line file
+is vendored there, and `tools/firmware_sync.py` re-runs the grep). Each of the
 four toolheads is its own assembly (nozzle, heater, thermistor, fan, screws,
 tolerances), so its resonance is its own, and the printer applies the same pair
 of frequencies to all of them.
@@ -54,9 +56,11 @@ change. It needs a Klipper extra that updates the shaper objects directly.
 | `u1_head_shaper.py` | Klipper extra. Hooks `extruder:activate_extruder` (`extruder.py:1317`, `:1817`), reads the active head from `extruder_index` (`extruder.py:449`), applies that head's shaper from `shaper_per_head.json`, restores the stock shaper for heads without an entry. Never calls `_save_input_shaper_params()`. |
 | `tools/residual_table.py` | Residual vibration of the stock shaper vs a tuned one, computed with Klipper's `shaper_defs.py` and `_estimate_shaper` formula. |
 | `tools/mass_sensitivity.py` | First-principles table: if a toolhead is s of the moving mass, the empty-carriage swap move resonates `1/sqrt(1-s)` higher - and what the stock shaper leaves of it. |
-| `tools/ringing_tower.py` | Generates a 4-tower ringing test G-code (one tower per toolhead, each head heated only before its own tower, safe-Z travel between towers, `SET_VELOCITY_LIMIT ACCEL=...`) and validates it against the U1 envelope (270 mm bed, T0..T3, 300 C / 100 C, no cold extrusion, heaters off, no travel at a Z below a printed tower). |
+| `tools/ringing_tower.py` | Generates a 4-tower ringing test G-code (prime line, one tower per toolhead, each head heated only before its own tower, retract + safe-Z travel between towers, `SET_VELOCITY_LIMIT ACCEL=... SQUARE_CORNER_VELOCITY=1`, part cooling, heaters and fan off at the end; `--shaper-off` turns the stock shaper off for the test print and restores it) and validates it against the U1 envelope (270 mm bed, T0..T3, 300 C / 100 C, no cold extrusion, heaters off, no travel at a Z below a printed tower). |
+| `tools/firmware_sync.py` | Checks the vendored `u1-klipper` files against the printer's own tree (`--dir /home/lava/klipper`) or GitHub main (`--fetch`), and re-runs the cited line numbers and the `grep -c SHAPER` claim. `firmware_refs/VENDORED.sha256` is its manifest. |
+| `tools/field_scan.py` | Re-runs the field check quoted in `docs/FIRMWARE_EVIDENCE.md` §7: every Innovation Fund Phase 2 submission topic, searched for "input shaper" / "resonance" / "ringing". |
 | `tools/ringing_analyzer.py` | Photo of a tower wall -> ringing frequency in Hz (stdlib PNG/PGM/PPM reader, autocorrelation, parabolic peak refinement, `--json`). |
-| `docs/analyzer.html` | The same analyzer as a single-page browser tool (canvas + vanilla JS, nothing uploaded, self-hosted fonts in `docs/fonts/` — Archivo + IBM Plex Mono, SIL OFL). Drag a strip on the photo; the reading, the brightness profile and the autocorrelation update live, and the `SET_HEAD_SHAPER` line is built from the toolhead/axis pickers. Serve with `python3 -m http.server` and open `/docs/analyzer.html`. On `docs/synth_54hz.png` it reports 54.1 Hz / 44.37 px / 0.90, the same as the CLI (`docs/analyzer_shot.png`). |
+| `docs/analyzer.html` | The same analyzer as a single-page browser tool (canvas + vanilla JS, nothing uploaded, self-hosted fonts in `docs/fonts/` — Archivo + IBM Plex Mono, SIL OFL). Drag a strip on the photo; the reading, the brightness profile and the autocorrelation update live, and the `SET_HEAD_SHAPER` line is built from the toolhead/axis pickers. Serve with `python3 -m http.server` and open `/docs/analyzer.html`. It runs the same math and the same guards as the CLI (two-pass detrend, 3-cycle minimum, 5-400 Hz range, no recommendation when unreliable). On `docs/synth_54hz.png` it reports 54.1 Hz / 44.37 px / 0.90, the same as the CLI (`docs/analyzer_shot.png`). |
 | `tools/make_synthetic_ringing.py`, `tools/analyzer_accuracy.py` | Synthetic ringing photos with a known frequency and the accuracy sweep. |
 | `tools/demo_trace.py` | What the module does across a T0..T3 print, on the test suite's fake printer. |
 | `tools/e2e_local.py` | The whole workflow locally: tower G-code -> validate -> simulate -> synthetic photo per axis -> analyzer -> `SET_HEAD_SHAPER` -> real `InputShaper` class through T0..T3..T0. |
@@ -91,33 +95,36 @@ _save_input_shaper_params() calls: 0
 ```
 
 **Analyzer accuracy** - `python3 tools/analyzer_accuracy.py`: worst error
-**0.34%** across 44-64 Hz on synthetic ringing photos (sigma 6 noise, lighting
+**0.29%** across 44-64 Hz on synthetic ringing photos (sigma 6 noise, lighting
 gradient). Full tables: [`docs/RESULTS.md`](docs/RESULTS.md).
 
 **The honest physics** - `python3 tools/mass_sensitivity.py`: a toolhead that is
 25% of the moving mass makes the empty-carriage swap move resonate 15.5% higher
 (62.4 Hz instead of 54.0 Hz), where the stock shaper leaves 9.1% residual.
 Toolhead-to-toolhead differences are small by comparison (a 5 g difference on a
-~300 g head is ~0.4% of frequency). So the per-head store is for unit variation
-and wear, and the larger, measurable effect is the swap phase - the ship plan
-weighs the carriage and a toolhead on the real printer to turn this into two
-measured numbers.
+~300 g head is ~1.5% of moving mass -> `1/sqrt(1-0.015) - 1` = **+0.76%** of
+frequency). So the per-head store is for unit variation and wear. The swap
+phase is the larger effect *in this model* - but no wall is printed while the
+carriage is empty, the module does not try to shape that phase, and whether it
+matters at all depends on the toolhead share: weigh the carriage and one
+toolhead on the real printer to turn the estimate into two numbers.
 
 **Tower G-code stats** - `python3 tools/gcode_stats.py examples/ringing_tower_4head.gcode`:
-4010 moves (3200 extruding), 0 extrusions outside the tower footprint, 1.071 g
+4023 moves (3200 extruding), 0 extrusions outside the tower footprint, 1.071 g
 of filament per head (4.284 g total), Z 0.2-40.0 mm in 200 layers,
-~6.2 min of motion.
+~6.21 min of motion (acceleration ignored - a lower bound), plus a 2.25 mm prime
+line that is not a tower wall.
 
-**Tests** - `python3 -m unittest discover -s tests`: **85 tests, OK**. 31 module
-tests on a fake printer, **7 tests that drive the real `InputShaper` class from
+**Tests** - `python3 -m unittest discover -s tests`: **122 tests, OK**. 45 module
+tests on a fake printer, **8 tests that drive the real `InputShaper` class from
 `firmware_refs/input_shaper.py`** (stub FFI, fake stepper), 5 contract tests, 4
-Klipper API-signature tests, 37 tool tests (4 residual, 15 tower, 12 analyzer,
-3 mass, 3 gcode stats), and 1 end-to-end local run (`tools/e2e_local.py`).
+Klipper API-signature tests, 59 tool tests (4 residual, 23 tower, 23 analyzer,
+3 mass, 6 gcode stats), and 1 end-to-end local run (`tools/e2e_local.py`).
 
 ## Install (needs SSH on the printer)
 
 The U1 exposes Klipper over SSH only with a community/extension firmware (for
-example paxx12's *Snapmaker U1 Extended Firmware*, 1.3k stars). Read Snapmaker's
+example paxx12's *Snapmaker U1 Extended Firmware*, ). Read Snapmaker's
 [third-party firmware notice](https://forum.snapmaker.com/t/third-party-firmware-risk-and-important-notice/40526):
 third-party firmware can void the warranty.
 
@@ -169,11 +176,20 @@ entry) instead of the shaper it saw at boot.
 **Without an accelerometer** (the common case):
 
 1. `python3 tools/ringing_tower.py --out ringing_tower_4head.gcode`
-2. Print it on the U1 (four 12 mm towers, one per toolhead, 120 mm/s).
-3. Photograph each tower next to a ruler. A tower is a square: one wall face
-   runs along X (the head travels in X and rings in X), the perpendicular face
-   runs along Y. Measure one face per axis, with the wall width in the photo
-   (or pass the real width with `--roi-mm`).
+   (add `--shaper-off` if you want the stock shaper turned off for the test
+   print and restored afterwards - see the note below).  Measure **before**
+   storing any per-head entry, or with `dry_run: True` in `[u1_head_shaper]`:
+   an active per-head shaper would shape the test print itself.
+2. Print it on the U1 (prime line, four 12 mm towers, one per toolhead,
+   120 mm/s, `SQUARE_CORNER_VELOCITY=1`).
+3. Photograph each tower straight on, next to a ruler (a tilted shot compresses
+   the wavelength: a 0.8x squeeze with the wrong scale read 67.6 Hz for a 54 Hz
+   ripple).  A tower is a square: one wall face runs along X (the head travels
+   in X and rings in X), the perpendicular face runs along Y.  Rotate the photo
+   so the ripple runs left-to-right (the analyzer reads the image x axis), and
+   put the strip on the **straight middle** of the wall: at 120 mm/s and
+   8000 mm/s^2 the head needs 0.9 mm to reach full speed after the corner (7%
+   of a 12 mm wall), and the strip needs at least 3 ripple periods.
 4. `python3 tools/ringing_analyzer.py wall_T0_x.png --speed 120 --mm-per-px 0.05 --roi x0,y0,x1,y1 --label T0X`
    and the same for the Y face (`--label T0Y`); repeat for T1..T3 (`--json` for scripts; the CLI reads PNG/PGM/PPM).
    Or use any PNG/JPEG/WebP directly in the browser: `python3 -m http.server` in the repo root, open
@@ -188,6 +204,16 @@ entry) instead of the shaper it saw at boot.
    ```
 6. `GET_HEAD_SHAPER` shows the active head, the live shaper and the stored
    table. `RELOAD_HEAD_SHAPER` re-reads the file after a manual edit.
+
+**Turn the stock shaper off while measuring.**  The stock shaper suppresses the
+very ripple the tower print is meant to show (8-17% residual near stock, table
+above), so a head close to stock yields little or no ripple.  `--shaper-off`
+emits `SET_INPUT_SHAPER SHAPER_FREQ_X=0 SHAPER_FREQ_Y=0` before the print and
+`SET_INPUT_SHAPER SHAPER_TYPE_X=mzv SHAPER_FREQ_X=54 SHAPER_TYPE_Y=mzv
+SHAPER_FREQ_Y=47.5` after it (`--restore-x/--restore-y/--restore-type` change the
+restore line).  Note that `SET_INPUT_SHAPER` persists into `input_shaper.json`
+(`input_shaper.py:223`) - it writes the 0 and then the restore values - so note
+your own calibrated values first if they differ from the stock 54 / 47.5.
 
 A new head needs a frequency for **both** axes (`SHAPER_FREQ=..`, or
 `SHAPER_FREQ_X=.. SHAPER_FREQ_Y=..`): the module refuses a stored 0 Hz because
@@ -213,7 +239,11 @@ within 1-2% of the stock shaper - keep it".
 - **Firmware updates.** The module relies on three firmware facts (the single
   global `input_shaper.json`, the persisting `cmd_SET_INPUT_SHAPER`, the
   `extruder:activate_extruder` event). `tests/test_head_shaper.py::FirmwareContractTests`
-  fails loudly if a firmware change breaks any of them.
+  checks them against the **vendored** copy in `firmware_refs/` (the repo works
+  offline), so a firmware update on the printer is not seen by the tests:
+  `python3 tools/firmware_sync.py --dir /home/lava/klipper` (or `--fetch`)
+  compares the vendored files and the cited line numbers with the real ones and
+  exits non-zero when they differ.
 
 ## What is validated, and what is not
 
@@ -232,8 +262,10 @@ Validated here, offline:
 - the residual-vibration numbers with Klipper's own `shaper_defs.py` and
   `_estimate_shaper`;
 - the tower G-code against the U1 envelope;
-- the analyzer on synthetic photos with a known frequency (worst error 0.34%,
-  and a noise-only photo is flagged unreliable with exit code 2).
+- the analyzer on synthetic photos with a known frequency (worst error 0.29%,
+  incl. a decaying corner-excited envelope; a noise-only photo, a strip with
+  fewer than 3 ripple cycles and an out-of-range frequency are flagged
+  unreliable with exit code 2 and no recommendation).
 
 **Not validated on a real U1** - we do not own one. That is the sponsorship
 ask: measure the four heads on real hardware, publish the first per-toolhead
@@ -242,7 +274,10 @@ before/after) that switching the shaper per head reduces the ripple.
 
 ## License
 
-GPL-3.0-or-later. `firmware_refs/input_shaper.py`, `firmware_refs/shaper_defs.py`
-and `firmware_refs/extruder_excerpt.txt` are from
-[`Snapmaker/u1-klipper`](https://github.com/Snapmaker/u1-klipper) (GPL-3.0) and
-are included as reference material for the contract tests.
+GPL-3.0-or-later. `firmware_refs/input_shaper.py`, `firmware_refs/shaper_defs.py`,
+`firmware_refs/extruder_excerpt.txt` (the whole `extruder.py`) and
+`firmware_refs/api_contract.txt` (excerpts of the Klipper API the module calls)
+are from [`Snapmaker/u1-klipper`](https://github.com/Snapmaker/u1-klipper)
+(GPL-3.0) and are included as reference material for the contract tests.
+`docs/fonts/` (Archivo, IBM Plex Mono) is SIL OFL 1.1 - the licence text is in
+`docs/fonts/OFL.txt`.

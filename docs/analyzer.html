@@ -158,6 +158,7 @@
   .cmdbox .copy:disabled { opacity: .45; cursor: not-allowed; }
   .specimen .well.dragover { border-color: var(--signal); background: var(--well); }
   .copied { color: var(--signal); font-size: 12.5px; font-family: var(--mono); min-height: 18px; display: block; margin-top: 4px; }
+  .cmdhint { font-size: 12px; color: var(--ink-2); margin: 2px 0 0; max-width: 48ch; line-height: 1.45; }
 
   /* traces */
   .traces { margin-top: 22px; background: var(--card); border: 1px solid var(--rule); border-radius: 4px; padding: 14px 16px 12px; }
@@ -275,6 +276,7 @@
           <button class="copy" id="copy" type="button" disabled>Copy</button>
         </div>
         <span class="copied" id="copied" aria-live="polite"></span>
+        <p class="cmdhint" id="cmdhint">First time for this head? <span class="mono">SET_HEAD_SHAPER</span> refuses a new head with only one axis — measure the other face too, or add <span class="mono">SHAPER_FREQ=…</span> to give both axes the same value.</p>
       </div>
     </section>
   </div>
@@ -346,15 +348,22 @@
     return out;
   }
 
-  function detrend(sig) {
+  function linearDetrend(sig) {
     var n = sig.length, i, m = 0;
     for (i = 0; i < n; i++) m += sig[i];
     m /= n;
     var xm = (n - 1) / 2, sxx = 0, sxy = 0;
     for (i = 0; i < n; i++) { sxx += (i - xm) * (i - xm); sxy += (i - xm) * (sig[i] - m); }
-    var b = sxx ? sxy / sxx : 0, lin = new Float64Array(n);
-    for (i = 0; i < n; i++) lin[i] = sig[i] - (m + b * (i - xm));
-    var w = Math.max(5, Math.floor(n / 6)); if (w % 2 === 0) w += 1;
+    var b = sxx ? sxy / sxx : 0, out = new Float64Array(n);
+    for (i = 0; i < n; i++) out[i] = sig[i] - (m + b * (i - xm));
+    return out;
+  }
+
+  function detrend(sig, window) {
+    var lin = linearDetrend(sig), n = lin.length, i;
+    var w = Math.floor(window || Math.max(5, Math.floor(n / 6)));
+    if (w % 2 === 0) w += 1;
+    w = Math.max(3, Math.min(w, n % 2 ? n : n - 1));
     var half = w >> 1, out = new Float64Array(n);
     for (i = 0; i < n; i++) {
       var lo = Math.max(0, i - half), hi = Math.min(n, i + half + 1), s = 0;
@@ -364,42 +373,71 @@
     return out;
   }
 
-  function autocorr(sig) {
+  function autocorr(sig, maxLag) {
     var n = sig.length, energy = 0, i, lag;
     for (i = 0; i < n; i++) energy += sig[i] * sig[i];
-    var maxLag = Math.max(4, Math.floor(n / 3));
     var ac = new Float64Array(maxLag + 1);
-    if (!energy) return { ac: ac, maxLag: maxLag };
+    if (!energy) return ac;
     ac[0] = 1;
     for (lag = 1; lag <= maxLag; lag++) { var t = 0; for (i = 0; i < n - lag; i++) t += sig[i] * sig[i + lag]; ac[lag] = t / energy; }
-    return { ac: ac, maxLag: maxLag };
+    return ac;
   }
 
-  function findPeriod(ac, maxLag) {
-    var lag, peaks = [];
-    for (lag = 2; lag < maxLag; lag++) if (ac[lag] > ac[lag - 1] && ac[lag] >= ac[lag + 1] && ac[lag] > 0.05) peaks.push(lag);
-    var pl, conf;
-    if (!peaks.length) {
-      pl = 2; for (lag = 2; lag < maxLag; lag++) if (ac[lag] > ac[pl]) pl = lag;
-      conf = Math.max(0, ac[pl]);
-    } else {
-      var top = 0; peaks.forEach(function (p) { if (ac[p] > top) top = ac[p]; });
-      pl = peaks.filter(function (p) { return ac[p] >= 0.5 * top; })[0]; conf = ac[pl];
+  /* same as tools/ringing_analyzer.py _pick_period(): first peak that is at
+     least half as strong as the strongest one (fundamental, not harmonic) */
+  function pickPeriod(sig, maxLag) {
+    var ac = autocorr(sig, maxLag + 1), lag, peaks = [];
+    for (lag = 2; lag <= maxLag; lag++) {
+      if (ac[lag] > ac[lag - 1] && ac[lag] >= ac[lag + 1] && ac[lag] > 0.05) peaks.push(lag);
     }
+    if (!peaks.length) {
+      var best = 2;
+      for (lag = 2; lag <= maxLag; lag++) if (ac[lag] > ac[best]) best = lag;
+      return { lag: best, conf: Math.max(0, ac[best]), found: false, ac: ac };
+    }
+    var top = 0; peaks.forEach(function (p) { if (ac[p] > top) top = ac[p]; });
+    var pl = peaks.filter(function (p) { return ac[p] >= 0.5 * top; })[0];
     var a = ac[pl - 1], b = ac[pl], c = ac[pl + 1], d = a - 2 * b + c;
-    return { lag: pl + (d ? 0.5 * (a - c) / d : 0), conf: conf };
+    return { lag: pl + (d ? 0.5 * (a - c) / d : 0), conf: b, found: true, ac: ac };
   }
+
+  /* two passes, like the Python: the moving-average window follows the ripple
+     period (~1.5 periods), not the strip width */
+  function periodFromProfile(prof) {
+    var n = prof.length, maxLag = Math.max(4, Math.floor(n / 3));
+    var first = pickPeriod(linearDetrend(prof), maxLag);
+    var win = null;
+    if (first.conf >= 0.2 && first.lag > 0) {
+      win = Math.max(5, Math.min((Math.round(1.5 * first.lag) | 1), ((n >> 1) | 1)));
+    }
+    var sig = detrend(prof, win);
+    var second = pickPeriod(sig, maxLag);
+    if (!second.found) second.conf = 0;
+    second.sig = sig;
+    return second;
+  }
+
+  var FREQ_MIN = 5, FREQ_MAX = 400, MIN_CYCLES = 3;
 
   function analyze() {
     if (!state.gray) return;
     var prof = profile(roi());
     if (!prof) { msg("The strip is too small.", "Strip is too small", "Drag a wider band across the wall — at least 16 px wide and 4 px tall."); return; }
-    var sig = detrend(prof), res = autocorr(sig);
-    if (!res.ac[0]) { msg("Flat strip.", "No ripple in this strip", "Move the strip onto the wall's ripple, not the background."); return; }
-    var per = findPeriod(res.ac, res.maxLag), speed = +el.speed.value, mmpx = +el.mmpx.value;
+    var per = periodFromProfile(prof);
+    var energy = 0, i;
+    for (i = 0; i < per.sig.length; i++) energy += per.sig[i] * per.sig[i];
+    if (!energy) { msg("Flat strip.", "No ripple in this strip", "Move the strip onto the wall's ripple, not the background."); return; }
+    var speed = +el.speed.value, mmpx = +el.mmpx.value;
     if (!(speed > 0) || !(mmpx > 0)) { msg("Bad numbers.", "Speed and scale must be positive", "Speed is the print speed of the tower wall; scale is millimetres per pixel of the photo."); return; }
-    var lambda = per.lag * mmpx, freq = speed / lambda, reliable = per.conf >= 0.2;
-    state.result = { sig: sig, ac: res.ac, lag: per.lag, conf: per.conf, lambda: lambda, freq: freq, reliable: reliable };
+    var lambda = per.lag * mmpx, freq = speed / lambda;
+    var cycles = per.lag > 0 ? prof.length / per.lag : 0;
+    var reasons = [];
+    if (!(per.conf >= 0.2)) reasons.push("confidence " + per.conf.toFixed(2) + " is below 0.20");
+    if (!(cycles >= MIN_CYCLES)) reasons.push("only " + Math.floor(cycles) + " ripple cycles in the strip (need 3) — drag a wider strip");
+    if (!(freq >= FREQ_MIN && freq <= FREQ_MAX)) reasons.push(freq.toFixed(1) + " Hz is outside the plausible " + FREQ_MIN + "–" + FREQ_MAX + " Hz range");
+    var reliable = reasons.length === 0;
+    state.result = { sig: per.sig, ac: per.ac, lag: per.lag, conf: per.conf, lambda: lambda, freq: freq,
+                     reliable: reliable, reason: reasons.join("; "), cycles: cycles };
     render(); drawPhoto(); drawTrace();
   }
 
@@ -420,7 +458,7 @@
     } else {
       el.status.className = "status warn";
       el.statusLine.textContent = "No clear ripple";
-      el.statusSub.textContent = "Confidence " + r.conf.toFixed(2) + " is below 0.20. Widen the strip, put it on a wall face, or check the scale — don't store this number.";
+      el.statusSub.textContent = (r.reason || ("confidence " + r.conf.toFixed(2) + " is below 0.20")) + " — don't store this number.";
       el.cmd.textContent = "\u2014 (no recommendation: reading unreliable)";
       $("copy").disabled = true;
     }

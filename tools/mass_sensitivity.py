@@ -18,9 +18,12 @@ shaper (mzv, 54.0 Hz X / 47.5 Hz Y, damping 0.1) leaves of it.  Use it to judge
 the two claims:
 
   * toolhead-to-toolhead differences are small: a 5 g difference on a ~300 g
-    head is s ~ 1.5% -> ~0.4% of frequency;
-  * the empty-carriage swap move is the large, real effect (if the head is a
-    meaningful share of the moving mass).
+    head is s ~ 1.5% of moving mass -> 1/sqrt(1 - 0.015) - 1 = +0.76% of
+    frequency (0.4% would need s ~ 0.8%);
+  * the empty-carriage swap move is the larger effect IN THIS MODEL (if the head
+    is a meaningful share of the moving mass).  No wall is printed while the
+    carriage is empty, so the module does not try to shape that phase and the
+    model is not a measurement of print quality.
 
 The percentages come from tools/residual_table.py (Klipper's own shaper math).
 
@@ -88,9 +91,11 @@ def main(argv=None):
             round(100 * r['toolhead_share']), r['x_hz'], r['y_hz'], r['shift_pct_x'],
             r['stock_residual_pct_x'], r['stock_residual_pct_y'], r['stock_residual_pct_worse']))
     print('\nRead: toolhead-to-toolhead differences are small (a 5 g difference on a ~300 g head '
-          'is ~1.5% of moving mass -> ~0.4% of frequency). The empty-carriage swap move is the big '
-          'one, and whether it matters depends on the toolhead share - the ship plan weighs the '
-          'carriage and a toolhead on the real printer to replace this estimate with two numbers.')
+          'is ~1.5% of moving mass -> 1/sqrt(1 - 0.015) - 1 = +0.76% of frequency). The '
+          'empty-carriage swap is the larger effect in this model, but no wall is printed during '
+          'a swap - the module does not shape that phase and this is an estimate, not a print '
+          'measurement. Whether a swap matters at all depends on the toolhead share: weigh the '
+          'carriage and a toolhead to replace the estimate with two numbers.')
     return 0
 
 

@@ -5,6 +5,7 @@ the API the module touches, and shaper impulse responses come from the real
 firmware file firmware_refs/shaper_defs.py (vendored from Snapmaker/u1-klipper).
 """
 
+import ast
 import json
 import os
 import sys
@@ -85,6 +86,21 @@ class FakeAxisShaper:
         self.axis = axis
         self.params = FakeParams(shaper_type, shaper_freq, damping_ratio)
         self.n, self.A, self.T = self.params.get_shaper()
+        self.saved = None
+
+    # mirrors AxisInputShaper.disable_shaping() / enable_shaping()
+    # (firmware_refs/input_shaper.py:87-97)
+    def disable_shaping(self):
+        if self.saved is None and self.n:
+            self.saved = (self.n, self.A, self.T)
+        A, T = shaper_defs.get_none_shaper()
+        self.n, self.A, self.T = len(A), A, T
+
+    def enable_shaping(self):
+        if self.saved is None:
+            return
+        self.n, self.A, self.T = self.saved
+        self.saved = None
 
 
 class FakeInputShaper:
@@ -104,6 +120,10 @@ class FakeInputShaper:
         if self.fail_on_freq is not None:
             for shaper in self.shapers:
                 if abs(shaper.params.shaper_freq - self.fail_on_freq) < 1e-6:
+                    # the real class disables shaping before raising
+                    # (input_shaper.py:78-86 -> disable_shaping, which keeps the
+                    # rejected impulse in .saved)
+                    shaper.disable_shaping()
                     raise FakeGcodeError('Failed to configure shaper with given parameters')
 
     def _save_input_shaper_params(self):
@@ -313,6 +333,157 @@ class HeadShaperTests(unittest.TestCase):
         h.activate(3)  # must not hit RecursionError when revert also fails
         self.assertIsNone(h.module.applied)
 
+    # ---- audit round 9: data safety / failure paths -----------------------
+    def test_corrupt_json_keeps_the_previous_table_and_refuses_to_save(self):
+        h = Harness(self.path)
+        self.assertEqual(sorted(h.module.heads), [0, 2, 3])
+        with open(self.path, 'w', encoding='utf-8') as fh:
+            fh.write('{"heads": {"0": {,}}')  # one bad comma
+        with self.assertRaises(FakeGcodeError):
+            h.run('RELOAD_HEAD_SHAPER')
+        self.assertTrue(h.module.load_failed)
+        self.assertEqual(sorted(h.module.heads), [0, 2, 3])
+        with self.assertRaises(FakeGcodeError):
+            h.run('SET_HEAD_SHAPER', HEAD=1, SHAPER_FREQ=58.0)
+        # the broken file is still the broken file: nothing was overwritten
+        with open(self.path, encoding='utf-8') as fh:
+            self.assertEqual(fh.read(), '{"heads": {"0": {,}}')
+        # after fixing the file, RELOAD clears the block and SET works again
+        write_heads(self.path, HEADS)
+        h.run('RELOAD_HEAD_SHAPER')
+        self.assertFalse(h.module.load_failed)
+        h.run('SET_HEAD_SHAPER', HEAD=1, SHAPER_FREQ=58.0)
+        self.assertIn(1, h.module.heads)
+
+    def test_null_freq_skips_only_that_head(self):
+        write_heads(self.path, {'0': HEADS['0'],
+                                '1': {'x': {'type': 'mzv', 'freq': None},
+                                      'y': {'type': 'mzv', 'freq': 50.0}},
+                                '2': HEADS['2']})
+        h = Harness(self.path)
+        self.assertEqual(sorted(h.module.heads), [0, 2])
+
+    def test_bool_freq_is_rejected(self):
+        write_heads(self.path, {'0': {'x': {'type': 'mzv', 'freq': True},
+                                      'y': {'type': 'mzv', 'freq': 47.5}}})
+        h = Harness(self.path)
+        self.assertEqual(h.module.heads, {})
+
+    def test_unknown_top_level_keys_and_skipped_heads_survive_a_save(self):
+        with open(self.path, 'w', encoding='utf-8') as fh:
+            json.dump({'format': 1, 'example': True, 'my_note': 'keep me',
+                       'heads': {'0': HEADS['0'],
+                                 '1': {'x': {'type': 'nope', 'freq': 50}, 'y': {'type': 'mzv', 'freq': 50}}}}, fh)
+        h = Harness(self.path)
+        h.run('SET_HEAD_SHAPER', HEAD=2, SHAPER_FREQ=60.0)
+        with open(self.path, encoding='utf-8') as fh:
+            saved = json.load(fh)
+        self.assertTrue(saved.get('example'))
+        self.assertEqual(saved.get('my_note'), 'keep me')
+        self.assertIn('1', saved['heads'])      # the head we could not parse is still there
+        self.assertEqual(sorted(saved['heads']), ['0', '1', '2'])
+
+    def test_reload_picks_up_a_shaper_calibrate_style_change(self):
+        # SHAPER_CALIBRATE calls SET_INPUT_SHAPER, which persists and changes the
+        # live shaper.  No stock block pinned -> RELOAD must adopt it as fallback.
+        h = Harness(self.path)
+        h.activate(1)  # uncalibrated -> stock
+        h.ish.shapers[0].params.shaper_type = 'ei'
+        h.ish.shapers[0].params.shaper_freq = 57.0
+        h.ish.shapers[1].params.shaper_freq = 49.0
+        with open(self.path, encoding='utf-8') as fh:
+            doc = json.load(fh)
+        doc.pop('stock', None)
+        with open(self.path, 'w', encoding='utf-8') as fh:
+            json.dump(doc, fh)
+        h.run('RELOAD_HEAD_SHAPER')
+        self.assertEqual(h.module.global_params['x']['type'], 'ei')
+        self.assertEqual(h.module.global_params['x']['freq'], 57.0)
+
+    def test_apply_clears_the_firmware_saved_impulse(self):
+        h = Harness(self.path)
+        h.ish.shapers[0].saved = (2, [0.5, 0.5], [0.0, 0.01])
+        h.activate(2)
+        self.assertIsNone(h.ish.shapers[0].saved)
+        self.assertEqual(h.ish.shapers[0].n, 3)  # mzv at 60 Hz, recomputed by the module
+
+    def test_exception_in_get_shaper_restores_the_previous_state(self):
+        h = Harness(self.path)
+        before = h.ish.live()
+        original = h.ish.shapers[0].params.get_shaper
+
+        def boom():
+            raise ValueError('bad value')
+        h.ish.shapers[0].params.get_shaper = boom
+        h.activate(2)  # head 2 fails while being applied
+        # the partial write (axis x params) is rolled back
+        h.ish.shapers[0].params.get_shaper = original
+        self.assertEqual(h.ish.live(), before)
+        self.assertIsNone(h.module.applied)
+
+    def test_unknown_extruder_name_is_not_treated_as_T0(self):
+        h = Harness(self.path)
+        h.toolhead._extruder = FakeExtruderByName.__new__(FakeExtruderByName)
+        h.toolhead._extruder.name = 'weird_head'
+        h.printer.send_event('extruder:activate_extruder')
+        self.assertIsNone(h.module.active)
+        self.assertIsNone(h.module.applied)
+        self.assertEqual(h.ish.live(), {'x': ('mzv', 54.0), 'y': ('mzv', 47.5)})
+
+    def test_set_head_shaper_raises_when_the_live_apply_fails(self):
+        h = Harness(self.path, shaper_kwargs={'fail_on_freq': 58.0})
+        h.activate(1)
+        with self.assertRaises(FakeGcodeError):
+            h.run('SET_HEAD_SHAPER', HEAD=1, SHAPER_FREQ=58.0)
+        self.assertEqual(h.module.heads[1]['x']['freq'], 58.0)  # stored ...
+        self.assertEqual(h.ish.live(), {'x': ('mzv', 54.0), 'y': ('mzv', 47.5)})  # ... live reverted
+        self.assertIsNone(h.module.applied)
+
+    def test_head_out_of_range_and_freq_over_max_are_gcode_errors(self):
+        h = Harness(self.path)
+        with self.assertRaises(FakeGcodeError):
+            h.run('SET_HEAD_SHAPER', HEAD=4, SHAPER_FREQ=55.0)
+        with self.assertRaises(FakeGcodeError):
+            h.run('SET_HEAD_SHAPER', HEAD=0, SHAPER_FREQ=401.0)
+
+    def test_module_is_idle_without_an_input_shaper_object(self):
+        h = Harness(self.path)
+        h.printer.objects.pop('input_shaper')
+        h.activate(2)  # must not raise
+        self.assertEqual(h.module.applied, None)
+
+    def test_get_extruder_returning_none_is_handled(self):
+        h = Harness(self.path)
+        h.toolhead._extruder = None
+        h.printer.send_event('extruder:activate_extruder')
+        self.assertIsNone(h.module.active)
+
+    def test_fallback_none_keeps_the_last_shaper_and_get_reports_state(self):
+        h = Harness(self.path, values={'fallback': 'none'})
+        h.activate(2)  # calibrated: 60 / 52
+        h.activate(1)  # no entry: keeps head 2's shaper
+        self.assertEqual(h.ish.live(), {'x': ('mzv', 60.0), 'y': ('mzv', 52.0)})
+        g = h.run('GET_HEAD_SHAPER')
+        text = '\n'.join(g.messages)
+        self.assertIn('active head: T1', text)
+        self.assertIn('applied: T2', text)
+
+    def test_replace_failure_removes_the_temp_file(self):
+        h = Harness(self.path)
+        real_replace = u1_head_shaper.os.replace
+
+        def boom(src, dst):
+            raise OSError('disk on fire')
+        u1_head_shaper.os.replace = boom
+        try:
+            with self.assertRaises(FakeGcodeError):
+                h.run('SET_HEAD_SHAPER', HEAD=1, SHAPER_FREQ=58.0)
+        finally:
+            u1_head_shaper.os.replace = real_replace
+        leftovers = [f for f in os.listdir(self.tmp.name) if f.startswith('.shaper_per_head.')]
+        self.assertEqual(leftovers, [])
+        self.assertNotIn(1, h.module.heads)
+
     # ---- commands --------------------------------------------------------
     def test_get_head_shaper_reports(self):
         h = Harness(self.path)
@@ -507,7 +678,30 @@ class FirmwareContractTests(unittest.TestCase):
         self.assertIn('DEFAULT_SHAPER_CONFIG', self.ish_src)
         self.assertIn("'freq': 54", self.ish_src)
         self.assertIn("'freq': 47.5", self.ish_src)
-        self.assertNotIn('toolhead', self.ish_src.split('class InputShaper')[1].split('def ')[0])
+        # AST check on the real InputShaper class.  The previous version sliced
+        # the text at 'class InputShaper', which matched 'class InputShaperParams'
+        # first (the slice was 'Params:\n    ') and asserted nothing at all.
+        tree = ast.parse(self.ish_src)
+        cls = next(n for n in tree.body
+                   if isinstance(n, ast.ClassDef) and n.name == 'InputShaper')
+        names = set()
+        for node in ast.walk(cls):
+            if isinstance(node, ast.Attribute):
+                names.add(node.attr)
+            elif isinstance(node, ast.Name):
+                names.add(node.id)
+            elif isinstance(node, ast.arg):
+                names.add(node.arg)
+        self.assertNotIn('extruder', names)
+        self.assertNotIn('extruder_index', names)
+        self.assertNotIn('extruder_num', names)
+        axes = [c.args[0].value for c in ast.walk(cls)
+                if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)
+                and c.func.id == 'AxisInputShaper']
+        self.assertEqual(axes, ['x', 'y'])
+        # the JSON document it writes has only axis_x / axis_y entries
+        self.assertIn("self._config['axis_x']", self.ish_src)
+        self.assertIn("self._config['axis_y']", self.ish_src)
 
     def test_set_input_shaper_command_persists_global_file(self):
         body = self.ish_src.split('def cmd_SET_INPUT_SHAPER')[1]

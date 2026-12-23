@@ -21,7 +21,9 @@ them without network access.
 
 The file has one `axis_x` and one `axis_y` entry.  There is no toolhead index
 anywhere in it, and no per-extruder shaper in `klippy/kinematics/extruder.py`
-(`grep -c SHAPER extruder.py` = 0).
+(the whole 2309-line `extruder.py` is vendored as `firmware_refs/extruder_excerpt.txt`;
+`grep -c SHAPER firmware_refs/extruder_excerpt.txt` = 0, and `python3 tools/firmware_sync.py`
+re-runs the grep and the line citations below).
 
 Because `get_shaper()` returns the *none* shaper for `shaper_freq == 0`, a
 stored frequency of 0 would silently turn shaping off on that axis.  The module
@@ -138,6 +140,29 @@ a re-copy after a firmware upgrade.
 
 ## 7. Field check
 
-All 171 Innovation Fund Phase 2 submissions (fetched from the Snapmaker forum
-category `innovation-fund-phase-2-project-submission` on 22 Dec 2026) were
-searched for `input shaper`, `shaper`, `resonance`, `ringing`: **0 hits**.
+Every Innovation Fund Phase 2 submission topic in the forum category
+`innovation-fund-phase-2-project-submission` was read (first post) and searched
+for `input shaper`, `resonance` and `ringing` as whole words.
+
+```
+python3 tools/field_scan.py
+185 topics scanned, 0 mention any of input shaper, resonance, ringing  {'input shaper': 0, 'resonance': 0, 'ringing': 0}
+```
+
+Run on 23 Dec 2026 (the category grows every day - re-run the script for the
+current number).  An earlier manual pass on 22 Dec 2026 over 171 topics found
+the same zero; a plain substring search for "ringing" matches 7 topics, all of
+them inside "stringing" or "bringing".  The script is in `tools/field_scan.py`
+(public Discourse JSON API, no key).
+
+## 8. Re-checking this document
+
+```
+python3 tools/firmware_sync.py                          # vendored files + manifest + citations
+python3 tools/firmware_sync.py --fetch                  # ... against Snapmaker/u1-klipper main
+python3 tools/firmware_sync.py --dir /home/lava/klipper # ... against the printer's own tree (SSH)
+```
+
+`firmware_refs/VENDORED.sha256` holds the hashes (LF-normalised, so a Windows
+checkout compares equal).  Exit code 0 = every file and every cited line number
+still matches, 1 = something changed, 2 = could not check.

@@ -90,7 +90,11 @@ def main(argv=None):
                     help='comma-separated true resonance frequencies in Hz')
     ap.add_argument('--json', action='store_true')
     args = ap.parse_args(argv)
-    freqs = [float(x) for x in args.freqs.split(',') if x.strip()]
+    try:
+        freqs = [float(x) for x in args.freqs.split(',') if x.strip()]
+    except ValueError:
+        print('error: --freqs takes comma-separated numbers, e.g. 44,46,54', file=sys.stderr)
+        return 2
     if not freqs:
         print('error: --freqs needs at least one frequency (e.g. 44,46,54)', file=sys.stderr)
         return 2

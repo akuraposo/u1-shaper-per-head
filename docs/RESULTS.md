@@ -1,7 +1,10 @@
 # Results (reproducible)
 
-Everything on this page is printed by a command in this repository.  No number
-here was measured on a U1 - the printer is the missing piece the sponsorship is
+Every table below is printed by a command in this repository (named above the
+table).  Two things are not command output and are labelled where they appear:
+the browser numbers in section 6 (checked by hand in `docs/analyzer.html`) and
+the firmware citations in `docs/FIRMWARE_EVIDENCE.md` (checked against the
+vendored source by `tools/firmware_sync.py`).  No number here was measured on a U1 - the printer is the missing piece the sponsorship is
 for.  What is measured here is computed from the U1 firmware's own shaper
 definitions, from synthetic ringing photos with a known frequency, and from the
 real firmware `InputShaper` class driven through a stub FFI.
@@ -45,11 +48,13 @@ the empty-carriage swap move resonates `1/sqrt(1-s)` higher:
 | 35% | 67.0 Hz | 58.9 Hz | +24.0% | 11.6% | 11.6% | **11.6%** |
 
 Reading it honestly: toolhead-to-toolhead differences are small (a 5 g
-difference on a ~300 g head is ~1.5% of moving mass -> ~0.4% of frequency), so
-the per-head store is for unit variation and wear.  The larger effect is the
-swap phase (carriage without a toolhead), and whether it matters depends on the
-toolhead share - which the ship plan measures on the real printer (weigh the
-carriage and one toolhead).
+difference on a ~300 g head is ~1.5% of moving mass -> `1/sqrt(1-0.015) - 1` =
++0.76% of frequency; the earlier "~0.4%" sentence was wrong arithmetic), so the
+per-head store is for unit variation and wear.  The larger effect IN THIS MODEL
+is the swap phase (carriage without a toolhead) - but no wall is printed while a
+swap happens, the module does not try to shape that phase, and whether a swap
+matters at all depends on the toolhead share (weigh the carriage and one
+toolhead on the real printer).
 
 ## 3. What the module does across a print
 
@@ -97,39 +102,66 @@ real `InputShaper`:
 `python3 tools/ringing_tower.py --out examples/ringing_tower_4head.gcode`
 
 ```
-wrote examples/ringing_tower_4head.gcode (4042 lines, 123799 bytes)
+wrote examples/ringing_tower_4head.gcode (4061 lines, 124172 bytes)
 OK: fits the U1 envelope (0..270 mm, T0..T3, <=300 C nozzle, <=100 C bed)
 ```
 
-Four 12 x 12 mm single-wall towers, one per toolhead, 40 mm tall, 120 mm/s,
-`SET_VELOCITY_LIMIT ACCEL=8000 ACCEL_TO_DECEL=8000`, Z lifted to 50 mm before
-each travel between towers, and each head is heated (`M109 S210 Tn`) only right
-before its own tower and switched off (`M104 S0 Tn`) after it - the other three
-nozzles are not sitting hot for minutes.  The validator checks bed/Z bounds, T0..T3 only,
-nozzle <= 300 C, bed <= 100 C, no extrusion before `M109`, the accel command
-(and a positive `ACCEL=`), a positive feedrate on every move, at least one
-extruding move, heaters off at the end, and a segment-vs-tower collision test
-(a travel at a Z below a tower that is already printed cannot cross its
-footprint).  `generate()` rejects a non-positive speed, accel or height and
-exits with `error: ...` instead of writing a file that cannot print.
+What the print does: homes, heats the bed, `SET_VELOCITY_LIMIT ACCEL=8000
+ACCEL_TO_DECEL=8000 SQUARE_CORNER_VELOCITY=1` (a sharp corner is the impulse the
+ripple comes from), part cooling `M106 S255`, a prime line with T0 at the front
+of the bed (`; prime line` ... `; end prime line`, 2.25 mm of filament), then
+four 12 x 12 mm single-wall towers, one per toolhead, 40 mm tall, 120 mm/s,
+Z lifted to 50 mm before each travel between towers, a retract (`G1 E-0.8`)
+before each travel and an unretract at the next tower, and each head heated
+(`M109 S210 Tn`) only right before its own tower and switched off (`M104 S0 Tn`)
+after it - the other three nozzles are not sitting hot for minutes.  Fan off
+(`M106 S0`), every heater and the bed off at the end.
+
+`--shaper-off` adds `SET_INPUT_SHAPER SHAPER_FREQ_X=0 SHAPER_FREQ_Y=0` before the
+print and a restore line after it: the stock shaper suppresses the very ripple
+this print measures (the table in section 1: 8-17% residual near stock), so a
+test print with shaping active under-reads the amplitude.  Note that
+`SET_INPUT_SHAPER` persists into `input_shaper.json` (it writes the 0 and then
+the restore values), and that per-head entries must not be active during the
+test (measure first, or set `dry_run: True`).
+
+The validator checks bed/Z bounds, T0..T3 only, nozzle <= 300 C, bed <= 100 C,
+a negative temperature, no extrusion before `M109` (and a head cooled with
+`M104 S0 Tn` is no longer heated), `SET_VELOCITY_LIMIT` with a positive `ACCEL=`,
+`ACCEL_TO_DECEL=` and a `SQUARE_CORNER_VELOCITY=` that is not soft, a positive
+feedrate on every move, at least one extruding move, a fan command and a fan-off,
+heaters off at the end, and a segment-vs-tower collision test (a travel at a Z
+below a tower that is already printed cannot cross its footprint).  `generate()`
+rejects a non-positive speed, accel, height, layer or tower size, a negative
+temperature and a non-positive restore frequency, and the CLI exits with
+`error: ...` instead of writing a file that cannot print.
+
+Two things the measurement depends on that are not in the file: the ROI must
+cover the straight middle of a wall (at 120 mm/s and 8000 mm/s^2 the head needs
+v^2/2a = 0.9 mm to reach full speed after the corner - 7% of a 12 mm wall), and
+the photo must be straight on, ripple left-to-right (the analyzer reads the
+image x axis; see README step 4).
 
 ### What the file will actually do
 
 `python3 tools/gcode_stats.py examples/ringing_tower_4head.gcode`:
 
 ```
-moves: 4010 (3200 extruding), extrusions outside the tower footprint: 0
+moves: 4023 (3200 extruding), extrusions outside the tower footprint: 0
 | head | filament mm | grams | Z range | layers |
 | T0 | 359.21 | 1.071 | 0.2..40.0 | 200 |
 | T1 | 359.21 | 1.071 | 0.2..40.0 | 200 |
 | T2 | 359.21 | 1.071 | 0.2..40.0 | 200 |
 | T3 | 359.21 | 1.071 | 0.2..40.0 | 200 |
-total: 4.284 g, motion time ~369.6 s (6.16 min, acceleration ignored)
+total: 4.284 g, motion time ~372.7 s (6.21 min, acceleration ignored)  |  prime line: 2.25 mm (0.007 g, not a tower wall)
 ```
 
-The simulator reads both extrusion modes: relative (`M83`, what the tower file
-uses) and absolute (`M82`, a sliced file), where each head's extrusion is the
-delta of its own E position.
+The simulator reads both extrusion modes: absolute (`M82`, Klipper's default
+when a file has neither M82 nor M83) and relative (`M83`, what the tower file
+emits), where each head's extrusion is the delta of its own E position.  The
+prime-line section is reported separately (it is not a tower wall), pure
+retract/unretract moves (E only, no XY) are not counted as extruding moves, and
+G90/G91/G92 are honoured.  Arcs (G2/G3) are skipped, not simulated.
 
 ## 6. Photo analyzer accuracy (synthetic ringing photos)
 
@@ -138,20 +170,37 @@ delta of its own E position.
 
 | true Hz | recovered Hz | error | ripple px | confidence |
 |---|---|---|---|---|
-| 44 | 44.15 | +0.34% | 54.35 | 0.88 |
-| 47.5 | 47.64 | +0.29% | 50.38 | 0.89 |
-| 51 | 51.15 | +0.29% | 46.92 | 0.89 |
+| 44 | 44.01 | +0.02% | 54.53 | 0.88 |
+| 47.5 | 47.52 | +0.04% | 50.51 | 0.88 |
+| 51 | 51.09 | +0.18% | 46.98 | 0.89 |
 | 54 | 54.09 | +0.17% | 44.37 | 0.90 |
-| 58 | 58.12 | +0.21% | 41.29 | 0.90 |
-| 61 | 61.06 | +0.10% | 39.30 | 0.91 |
-| 64 | 64.04 | +0.06% | 37.48 | 0.91 |
+| 58 | 58.17 | +0.29% | 41.26 | 0.91 |
+| 61 | 61.16 | +0.26% | 39.24 | 0.91 |
+| 64 | 64.16 | +0.25% | 37.41 | 0.91 |
 
-worst absolute error **0.34%** across 44-64 Hz.  The first version (moving
-average detrend with window n/8) had a +0.6% bias because the window was about
-one ripple period wide; the current linear-detrend + n/6 moving average brings
-it to 0.34%.  A photo with no clear ripple is flagged `unreliable` (exit code 2)
-and gets no shaper recommendation instead of returning a number that looks like
-a measurement.
+worst absolute error **0.29%** across 44-64 Hz.  The detrend is two passes: a
+linearly detrended first pass estimates the period, then the moving-average
+window is ~1.5 ripple periods instead of n/6 pixels, so the window follows the
+ripple rather than the ROI width.  (The first version, window n/8, had a +0.6%
+bias; n/6 brought it to 0.34%; the period-tied window brings it to 0.29%.)
+
+What the analyzer refuses to answer - a reading is `unreliable` (exit code 2, no
+shaper recommendation) when the autocorrelation peak is below 0.20, when the ROI
+holds fewer than 3 ripple cycles, or when the frequency falls outside the
+plausible 5-400 Hz range.  On `docs/synth_54hz.png` (44 px ripple):
+
+| ROI width | result |
+|---|---|
+| 400 px (9 cycles) | 54.09 Hz, 0.90, reliable |
+| 200 px (4.5 cycles) | 54.20 Hz, 0.79, reliable |
+| 160 px (3.6 cycles) | 54.53 Hz, 0.74, reliable |
+| 132 px (3.0 cycles) | 54.26 Hz, 0.67, unreliable - "only 2 ripple cycles in the ROI (need at least 3) - widen the strip" |
+| 120 px (2.7 cycles) | 767.1 Hz, 0.39, unreliable - "767.1 Hz is outside the plausible 5..400 Hz range" |
+
+Before that guard the 120 px strip reported 1200 Hz with confidence 0.93 and
+recommended `SHAPER_FREQ=1200`: on a ROI shorter than 3 periods the 44 px peak
+is outside the search window and the picker locked onto lag 2.  `recommend()`
+now also returns nothing outside 5-400 Hz.
 
 The same command prints what a real photo does to the number:
 
@@ -169,25 +218,35 @@ wrong scale reads 67.62 Hz for a 54 Hz ripple - put a ruler in the frame.  A
 stock shaper gets a note in `recommend` saying the stock setting already
 covers that head.
 
-The browser page (`docs/analyzer.html`, canvas + vanilla JS, no upload) reports
-the same numbers on `docs/synth_54hz.png`: 54.1 Hz (54.09 before rounding),
-44.37 px, 0.90.
+**What the synthetic does and does not prove.**  `make_synthetic_ringing.py`
+draws a sinusoid at the `v/lambda` relation the analyzer inverts, plus noise,
+a lighting gradient, and (with `decay_px`, used by the test
+`test_corner_excited_decaying_wall_is_measured`) an exponentially decaying
+envelope like a corner-excited wall.  It has no perspective, no JPEG artefacts,
+no layer lines and no speed ramp.  **0.29% is pipeline self-consistency, not
+evidence for a real photo of a U1 wall** - the real number is the first thing
+the sponsorship buys.
+
+The browser page (`docs/analyzer.html`, canvas + vanilla JS, no upload) runs the
+same math and shows the same numbers on `docs/synth_54hz.png`: 54.1 Hz (54.09
+before rounding), 44.37 px, 0.90.  That comparison was made by hand in a
+browser; no command in this repository drives the page.
 
 ## 7. Test suite
 
-`python3 -m unittest discover -s tests` -> **85 tests, OK**
+`python3 -m unittest discover -s tests` -> **122 tests, OK**
 
 | Class | Tests | What |
 |---|---|---|
-| `HeadShaperTests` | 31 | module vs a fake printer that mirrors the firmware API |
-| `FirmwareContractTests` | 5 | vendored `u1-klipper` source: single global shaper, persisting `SET_INPUT_SHAPER`, attributes, event, AST check |
+| `HeadShaperTests` | 45 | module vs a fake printer that mirrors the firmware API (corrupt-file safety, bool/null freq, unknown keys and skipped heads kept on save, RELOAD picks up a shaper calibration, cleared `shaper.saved`, get_shaper failure rollback, unknown extruder name, --shaper flags) |
+| `FirmwareContractTests` | 5 | vendored `u1-klipper` source: single global shaper (AST: two axis shapers, no extruder), persisting `SET_INPUT_SHAPER`, attributes, event |
 | `ApiSignatureTests` | 4 | the Klipper API signatures the module calls (`register_command(desc=)`, `lookup_object(default)`, `get/int/float/boolean`, `klippy:ready`, `extruder:activate_extruder`) against `firmware_refs/api_contract.txt` |
-| `RealClassTests` | 7 | the real `InputShaper` class with a stub FFI and fake stepper |
-| `RingingTowerTests` | 15 | generator, envelope, accel, feedrate, Z-lift, collision |
-| `AnalyzerTests` | 12 | round trip, noise-only unreliable, scale, blur, stock-frequency note, CLI unreliable gets no recommendation, clean CLI errors |
-| `ResidualTests` | 4 | residual math, empty --freqs |
+| `RealClassTests` | 8 | the real `InputShaper` class with a stub FFI and fake stepper (incl. a non-default damping ratio reaching the FFI) |
+| `RingingTowerTests` | 23 | generator, envelope, accel, feedrate, Z-lift, collision, prime line, retract, fan, corner velocity, `--shaper-off` |
+| `AnalyzerTests` | 23 | round trip, noise-only, scale, blur, stock-frequency note, narrow-ROI guard, decaying envelope, accuracy sweep under 0.5%, corrupt PNG, PNM CRLF/padded, PNG filters 1-4, clamped-ROI scale, clean CLI errors |
+| `ResidualTests` | 4 | residual math (worse axis as the README table), empty --freqs |
 | `MassSensitivityTests` | 3 | mass -> frequency table |
-| `GcodeStatsTests` | 3 | filament/grams/layers/outside-footprint simulation, M82 absolute E |
+| `GcodeStatsTests` | 6 | filament/grams/layers/outside footprint, M82 default, M83, G91/G92, crossing segment, prime line |
 | `EndToEndTests` | 1 | `tools/e2e_local.py`: tower -> photos -> analyzer -> SET_HEAD_SHAPER -> real InputShaper class |
 
 ## 8. Local end-to-end run
@@ -198,15 +257,15 @@ the same numbers on `docs/synth_54hz.png`: 54.1 Hz (54.09 before rounding),
 tower: 0 problem(s), 4.284 g, 0 extrusions outside footprint
 photos -> analyzer (truth x {0: 54.0, 1: 58.0, 2: 51.0, 3: 59.5})
                     (truth y {0: 47.5, 1: 51.0, 2: 45.0, 3: 52.0})
-measured: {0: (54.08, 47.62), 1: (58.12, 51.16), 2: (51.16, 45.26), 3: (59.43, 52.19)}
-stored per head: {0: (54.1, 47.6), 1: (58.1, 51.2), 2: (51.2, 45.3), 3: (59.4, 52.2)}
-change live x           live y
-T0     ('mzv', 54.1)    ('mzv', 47.6)
-T1     ('mzv', 58.1)    ('mzv', 51.2)
-T2     ('mzv', 51.2)    ('mzv', 45.3)
-T3     ('mzv', 59.4)    ('mzv', 52.2)
-T2     ('mzv', 51.2)    ('mzv', 45.3)
-T0     ('mzv', 54.1)    ('mzv', 47.6)
+measured: {0: (54.08, 47.5), 1: (58.17, 51.11), 2: (51.1, 45.09), 3: (59.51, 52.17)}
+stored per head: {0: (54.1, 47.5), 1: (58.2, 51.1), 2: (51.1, 45.1), 3: (59.5, 52.2)}
+change live x           live y          
+T0     ('mzv', 54.1)    ('mzv', 47.5)   
+T1     ('mzv', 58.2)    ('mzv', 51.1)   
+T2     ('mzv', 51.1)    ('mzv', 45.1)   
+T3     ('mzv', 59.5)    ('mzv', 52.2)   
+T2     ('mzv', 51.1)    ('mzv', 45.1)   
+T0     ('mzv', 54.1)    ('mzv', 47.5)   
 writes to the global input_shaper.json: 0
 FFI impulse updates: 14
 ```

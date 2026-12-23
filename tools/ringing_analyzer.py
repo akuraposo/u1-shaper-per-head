@@ -28,6 +28,17 @@ Usage
 The scale (mm per pixel) is the one number the photo cannot give you by itself:
 put a ruler or a caliper across the 12 mm tower wall in the same shot, or pass
 --roi-mm (the real width in mm of the ROI you drew).
+
+Notes
+-----
+* The ripple must run along the image x axis: photograph each wall face straight
+  on, and rotate the photo so the ripple is left-to-right.  An angled shot
+  compresses the wavelength (a 0.8x squeeze read 67.6 Hz for a 54 Hz ripple).
+* The period is the FIRST autocorrelation peak that is at least half as strong
+  as the strongest one - the fundamental, not its harmonic.
+* The ROI has to hold at least 3 ripple periods; a narrower strip is reported
+  unreliable instead of returning a confident wrong number.
+* --json prints one object for a single --roi and a list when several are given.
 """
 
 import argparse
@@ -137,10 +148,17 @@ def read_pnm(data):
         while pos < len(data) and not data[pos:pos + 1].isspace():
             pos += 1
         tokens.append(int(data[start:pos]))
-    pos += 1
     width, height, maxval = tokens
     if maxval > 255:
         raise ValueError('16-bit PNM is not supported')
+    # the header ends with one whitespace byte per spec, but writers emit CRLF
+    # or padded spaces.  Skip exactly the gap so the raster stays aligned.
+    expected = width * height * channels
+    gap = len(data) - pos - expected
+    if gap < 1 or data[pos:pos + gap].strip(b' \t\r\n') != b'':
+        raise ValueError('PNM raster does not line up with its header '
+                         '(%d bytes of data for %d expected)' % (len(data) - pos, expected))
+    pos += gap
     gray = []
     for y in range(height):
         row = data[pos + y * width * channels: pos + (y + 1) * width * channels]
@@ -195,17 +213,19 @@ def _linear_detrend(sig):
 def detrend(sig, window=None):
     """Linear detrend, then subtract a moving average (default window n/6).
 
-    The moving average removes slow lighting drift.  Window n/6 was chosen by
-    sweeping n/8, n/6, n/4 on the synthetic set: n/8 (the first version) left a
-    +0.6% period bias because the window was about one ripple period wide; n/6
-    keeps the worst error under 0.4% with and without the lighting gradient.
+    The moving average removes slow lighting drift.  Its window must be wider
+    than the ripple it is supposed to preserve: `period_from_profile` passes a
+    window of ~1.5 ripple periods (second pass).  The n/6 default is only the
+    fallback for a profile whose period is not known yet.
     """
     sig = _linear_detrend(sig)
     n = len(sig)
     if window is None:
         window = max(5, n // 6)
+    window = int(window)
     if window % 2 == 0:
         window += 1
+    window = max(3, min(window, n if n % 2 else n - 1))
     half = window // 2
     out = []
     for i in range(n):
@@ -229,29 +249,60 @@ def autocorrelation(sig, max_lag):
     return ac
 
 
-def period_from_profile(profile):
-    """Return (period_px, confidence) from a 1-D brightness profile."""
-    sig = detrend(profile)
-    n = len(sig)
-    max_lag = max(4, n // 3)
-    ac = autocorrelation(sig, max_lag)
+def _pick_period(sig, max_lag):
+    """(period_px, confidence, found_a_peak) from a detrended signal.
+
+    The period is the FIRST autocorrelation peak that is at least half as strong
+    as the strongest one (the fundamental, not a harmonic of it).  When the
+    window holds no local peak at all, the best sample is returned but flagged
+    `found_a_peak=False` - the caller must not trust it.  (On a 120 px ROI the
+    44 px ripple has no peak inside max_lag=40 and the old code returned lag 2
+    with confidence 0.93, i.e. 1200 Hz.)
+    """
+    # one extra lag so a peak AT max_lag can be confirmed against its right slope
+    ac = autocorrelation(sig, max_lag + 1)
     peaks = []
-    for lag in range(2, max_lag):
+    for lag in range(2, max_lag + 1):
         if ac[lag] > ac[lag - 1] and ac[lag] >= ac[lag + 1] and ac[lag] > 0.05:
             peaks.append(lag)
     if not peaks:
-        best = max(range(2, max_lag), key=lambda l: ac[l])
-        return float(best), max(0.0, ac[best])
+        best = max(range(2, max_lag + 1), key=lambda l: ac[l])
+        return float(best), max(0.0, ac[best]), False
     top = max(ac[p] for p in peaks)
     lag = next(p for p in peaks if ac[p] >= 0.5 * top)
-    # parabolic refinement around the peak
     a, b, c = ac[lag - 1], ac[lag], ac[lag + 1]
     denom = (a - 2 * b + c)
-    delta = 0.5 * (a - c) / denom if denom else 0.0
-    return lag + delta, b
+    period = lag + 0.5 * (a - c) / denom if denom else float(lag)
+    return period, b, True
+
+
+def period_from_profile(profile):
+    """Return (period_px, confidence) from a 1-D brightness profile.
+
+    Two passes.  A linearly detrended first pass finds a rough period; the
+    moving-average window of the second pass is then ~1.5 ripple periods instead
+    of n/6 pixels.  With n/6 the window depends on the ROI width, not on the
+    ripple: on a 120 px ROI it is 20 px against a 44 px ripple and the moving
+    average removes the ripple it should preserve (bias grows to +3% at 160 px).
+    """
+    n = len(profile)
+    if n < 16:
+        raise ValueError('profile too short (%d px)' % n)
+    max_lag = max(4, n // 3)
+    p0, conf0, _peak0 = _pick_period(_linear_detrend(profile), max_lag)
+    window = None
+    if conf0 >= MIN_CONFIDENCE and p0 > 0:
+        window = max(5, min(int(round(1.5 * p0)) | 1, (n // 2) | 1))
+    period, conf, found = _pick_period(detrend(profile, window), max_lag)
+    if not found:
+        return period, 0.0
+    return period, conf
 
 
 MIN_CONFIDENCE = 0.2
+MIN_CYCLES = 3.0      # the ROI must hold at least this many ripple periods
+FREQ_MIN = 5.0        # klippy/extras/input_shaper.py: shaper_freq_x_min default
+FREQ_MAX = 400.0      # u1_head_shaper.py FREQ_MAX
 
 
 def analyze_roi(gray, roi, speed, mm_per_px=None, roi_mm=None, min_confidence=MIN_CONFIDENCE):
@@ -260,16 +311,33 @@ def analyze_roi(gray, roi, speed, mm_per_px=None, roi_mm=None, min_confidence=MI
     if mm_per_px is None:
         if roi_mm is None:
             raise ValueError('give --mm-per-px or --roi-mm')
-        mm_per_px = roi_mm / len(profile)
+        # the ROI's real width is what the user drew, even if part of it hangs
+        # over the image edge and got clamped in column_profile
+        req_w = abs(roi[2] - roi[0])
+        if req_w <= 0:
+            raise ValueError('ROI width must be positive')
+        mm_per_px = roi_mm / float(req_w)
     if mm_per_px <= 0 or speed <= 0:
         raise ValueError('speed and mm-per-px must be positive')
     wavelength_mm = period_px * mm_per_px
+    freq = speed / wavelength_mm
+    cycles = len(profile) / period_px if period_px > 0 else 0.0
+    reasons = []
+    if conf < min_confidence:
+        reasons.append('confidence %.2f below %.2f' % (conf, min_confidence))
+    if period_px <= 0 or cycles < MIN_CYCLES:
+        reasons.append('only %d ripple cycles in the ROI (need at least %d) - widen the strip'
+                       % (int(cycles), int(MIN_CYCLES)))
+    if not (FREQ_MIN <= freq <= FREQ_MAX):
+        reasons.append('%.1f Hz is outside the plausible %g..%g Hz range' % (freq, FREQ_MIN, FREQ_MAX))
     return {
-        'freq_hz': round(speed / wavelength_mm, 2),
+        'freq_hz': round(freq, 2),
         'period_px': round(period_px, 2),
         'wavelength_mm': round(wavelength_mm, 3),
         'confidence': round(conf, 3),
-        'reliable': conf >= min_confidence,
+        'reliable': not reasons,
+        'reason': '; '.join(reasons),
+        'cycles': round(cycles, 1),
         'profile_len': len(profile),
         'mm_per_px': round(mm_per_px, 4),
     }
@@ -286,6 +354,8 @@ def recommend(freq_hz):
     nothing" (see README, boundary conditions).
     """
     f = round(float(freq_hz), 1)
+    if not (FREQ_MIN <= f <= FREQ_MAX):
+        return None  # outside anything a Klipper shaper can be told
     note = ('mzv keeps smoothing low; if surface finish still shows ringing, try '
             'ei at the same frequency (more robust to a +-10% frequency error).')
     for axis in sorted(STOCK_SHAPER):
@@ -316,11 +386,16 @@ def main(argv=None):
     ap.add_argument('--label', action='append', default=None, help='label per --roi, e.g. T0')
     ap.add_argument('--min-confidence', type=float, default=MIN_CONFIDENCE,
                     help='below this autocorrelation peak the result is flagged unreliable (default 0.2)')
-    ap.add_argument('--json', action='store_true')
+    ap.add_argument('--json', action='store_true',
+                    help='machine-readable: one object for a single --roi, a list for several')
     args = ap.parse_args(argv)
+    if args.mm_per_px is not None and args.roi_mm is not None:
+        ap.error('give either --mm-per-px or --roi-mm, not both')
+    if not (0.0 <= args.min_confidence <= 1.0):
+        ap.error('--min-confidence must be between 0 and 1')
     try:
         w, h, gray = read_image(args.image)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, IndexError, struct.error, zlib.error) as exc:
         print('error: %s' % exc, file=sys.stderr)
         return 2
     rois = args.roi or [[0, 0, w, h]]
@@ -331,7 +406,7 @@ def main(argv=None):
     for label, roi in zip(labels, rois):
         try:
             res = analyze_roi(gray, roi, args.speed, args.mm_per_px, args.roi_mm, args.min_confidence)
-        except ValueError as exc:
+        except (ValueError, ZeroDivisionError) as exc:
             print('error: %s' % exc, file=sys.stderr)
             return 2
         res['label'] = label
@@ -349,9 +424,9 @@ def main(argv=None):
                          r['confidence'], r['recommend']['type'], r['recommend']['freq']))
             else:
                 print('%s: %.2f Hz  (ripple %.2f px = %.3f mm at %.1f mm/s, confidence %.2f)  '
-                      '[unreliable: no clear ripple found - no recommendation, do not store this value]'
+                      '[unreliable: no recommendation, do not store this value - %s]'
                       % (r['label'], r['freq_hz'], r['period_px'], r['wavelength_mm'], args.speed,
-                         r['confidence']))
+                         r['confidence'], r.get('reason') or 'no clear ripple found'))
     return 0 if all(r['reliable'] for r in out) else 2
 
 

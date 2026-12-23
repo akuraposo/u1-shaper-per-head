@@ -29,3 +29,5 @@ jobs:
         run: |
           python3 tools/ringing_tower.py --out /tmp/t.gcode
           python3 tools/ringing_tower.py --validate /tmp/t.gcode
+      - name: Vendored firmware manifest + cited line numbers
+        run: python3 tools/firmware_sync.py

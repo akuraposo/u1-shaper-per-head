@@ -24,13 +24,16 @@ class ResidualTests(unittest.TestCase):
         self.assertLess(residual_table.response_for('mzv', 47.5, 0.1, 47.5), 1e-6)
 
     def test_detuned_head_keeps_vibration(self):
-        # numbers quoted in the README
-        r46 = residual_table.response_for('mzv', 54.0, 0.1, 46.0)
-        r60 = residual_table.response_for('mzv', 54.0, 0.1, 60.0)
-        r44 = residual_table.response_for('mzv', 54.0, 0.1, 44.0)
-        self.assertAlmostEqual(r46, 0.135, delta=0.005)
-        self.assertAlmostEqual(r60, 0.071, delta=0.005)
-        self.assertAlmostEqual(r44, 0.174, delta=0.005)
+        # the numbers the README/RESULTS tables quote are the WORSE of the two
+        # axes (rows of residual_table.build), not the X axis alone
+        rows = {r['true_freq']: r for r in residual_table.build([44.0, 46.0, 60.0])}
+        self.assertAlmostEqual(rows[46.0]['stock_mzv'], 13.5, delta=0.05)
+        self.assertAlmostEqual(rows[44.0]['stock_mzv'], 17.4, delta=0.05)
+        self.assertAlmostEqual(rows[60.0]['stock_mzv'], 12.0, delta=0.05)
+        # and the X axis alone is the smaller number (what the old test compared)
+        self.assertAlmostEqual(rows[60.0]['stock_x_only'], 7.1, delta=0.05)
+        # a shaper cancels its own design frequency
+        self.assertLess(residual_table.response_for('mzv', 54.0, 0.1, 54.0), 1e-6)
 
     def test_cli_rejects_an_empty_frequency_list(self):
         import contextlib
@@ -80,10 +83,73 @@ class RingingTowerTests(unittest.TestCase):
         problems = ringing_tower.validate(text)
         self.assertTrue(any('before M109' in p for p in problems), problems)
 
+    def test_validator_catches_hot_bed(self):
+        text = ringing_tower.generate(bed_c=60).replace('M140 S60', 'M140 S130', 1)
+        problems = ringing_tower.validate(text)
+        self.assertTrue(any('bed 130 C above 100' in p for p in problems), problems)
+
     def test_validator_catches_hot_nozzle(self):
         text = ringing_tower.generate(nozzle_c=210).replace('M109 S210 T0', 'M109 S320 T0', 1)
         problems = ringing_tower.validate(text)
         self.assertTrue(any('above 300' in p for p in problems), problems)
+
+    def test_generated_file_has_prime_retract_fan_and_corner_velocity(self):
+        text = ringing_tower.generate()
+        self.assertIn('; prime line', text)
+        self.assertIn('; end prime line', text)
+        self.assertIn('SET_VELOCITY_LIMIT ACCEL=8000 ACCEL_TO_DECEL=8000 SQUARE_CORNER_VELOCITY=1', text)
+        self.assertIn('M106 S255', text)
+        self.assertIn('M106 S0', text)
+        self.assertEqual(text.count('G1 E-0.8 F2400'), 5)   # prime + one per tower
+        self.assertEqual(text.count('G1 E0.8 F2400'), 4)    # one per tower
+        # the prime line is in front of the towers, not on a tower footprint
+        self.assertLess(text.index('; end prime line'), text.index('; tower T0'))
+
+    def test_shaper_off_emits_disable_and_restore(self):
+        text = ringing_tower.generate(shaper_off=True)
+        self.assertIn('SET_INPUT_SHAPER SHAPER_FREQ_X=0 SHAPER_FREQ_Y=0', text)
+        self.assertIn('SET_INPUT_SHAPER SHAPER_TYPE_X=mzv SHAPER_FREQ_X=54 SHAPER_TYPE_Y=mzv SHAPER_FREQ_Y=47.5', text)
+        self.assertLess(text.index('SHAPER_FREQ_X=0'), text.index('; tower T0'))
+        self.assertGreater(text.index('SHAPER_FREQ_X=54'), text.index('; tower T3'))
+        self.assertEqual(ringing_tower.validate(text), [])
+        # default: no shaper lines at all
+        self.assertNotIn('SET_INPUT_SHAPER', ringing_tower.generate())
+
+    def test_validator_catches_extrusion_after_a_heater_was_turned_off(self):
+        text = ringing_tower.generate()
+        # cool T1 down early, then its tower still extrudes on T1
+        text = text.replace('M109 S210 T1\n', 'M104 S0 T1\nM109 S210 T1\nM104 S0 T1\n', 1)
+        problems = ringing_tower.validate(text)
+        self.assertTrue(any('before M109' in p for p in problems), problems)
+
+    def test_validator_catches_missing_fan_and_bad_corner_velocity(self):
+        text = ringing_tower.generate().replace('M106 S255\n', '', 1)
+        self.assertTrue(any('fan' in p for p in ringing_tower.validate(text)))
+        text = ringing_tower.generate().replace('SQUARE_CORNER_VELOCITY=1', 'SQUARE_CORNER_VELOCITY=20')
+        self.assertTrue(any('SQUARE_CORNER_VELOCITY' in p for p in ringing_tower.validate(text)))
+
+    def test_generate_rejects_negative_temperature_and_bad_layer(self):
+        for kw in ({'nozzle_c': -5}, {'bed_c': -1}, {'layer': 0}, {'tower': 0}, {'restore_x': 0}):
+            with self.assertRaises(ValueError, msg=kw):
+                ringing_tower.generate(**kw)
+
+    def test_validate_cli_errors_on_a_missing_file(self):
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            rc = ringing_tower.main(['--validate', os.path.join(ROOT, 'no_such_file.gcode')])
+        self.assertEqual(rc, 2)
+        self.assertIn('error:', buf.getvalue())
+
+    def test_height_not_a_multiple_of_layer_still_lifts_from_the_real_top(self):
+        # 0.7 mm is 3.4999.. layers -> 3 layers = 0.6 mm printed; the final lift
+        # must clear the top that was really printed, not the requested height
+        text = ringing_tower.generate(height=0.7)
+        layers = int(round(0.7 / ringing_tower.LAYER))
+        last_lift = [l for l in text.splitlines() if l.startswith('G0 Z')][-1]
+        self.assertEqual(last_lift.split()[1], 'Z%.3f' % (layers * ringing_tower.LAYER + 20.0))
+        self.assertNotEqual(last_lift.split()[1], 'Z%.3f' % (0.7 + 20.0))
 
     def test_rejects_absurd_height(self):
         with self.assertRaises(ValueError):
@@ -115,8 +181,11 @@ class RingingTowerTests(unittest.TestCase):
         self.assertIn('SET_VELOCITY_LIMIT ACCEL=8000 ACCEL_TO_DECEL=8000', text)
 
     def test_validator_requires_the_acceleration_command(self):
-        text = ringing_tower.generate().replace('SET_VELOCITY_LIMIT ACCEL=8000 ACCEL_TO_DECEL=8000\n', '')
-        self.assertTrue(any('SET_VELOCITY_LIMIT' in p for p in ringing_tower.validate(text)))
+        text = ringing_tower.generate().replace(
+            'SET_VELOCITY_LIMIT ACCEL=8000 ACCEL_TO_DECEL=8000 SQUARE_CORNER_VELOCITY=1\n', '')
+        problems = ringing_tower.validate(text)
+        self.assertTrue(any('SET_VELOCITY_LIMIT' in p for p in problems), problems)
+        self.assertTrue(any('SQUARE_CORNER_VELOCITY' in p for p in problems), problems)
 
     def test_lifts_z_before_travelling_to_the_next_tower(self):
         text = ringing_tower.generate()
@@ -213,7 +282,139 @@ class AnalyzerTests(unittest.TestCase):
             rc = ringing_analyzer.main([os.path.join(ROOT, 'docs', 'synth_54hz.png'),
                                         '--mm-per-px', '0.05', '--roi', '0,0,8,8'])
         self.assertEqual(rc, 2)
-        self.assertIn('error:', buf.getvalue())
+        self.assertIn('ROI too small', buf.getvalue())
+
+    def test_narrow_roi_is_unreliable_instead_of_confidently_wrong(self):
+        # 120 px holds 2.7 of the 44 px ripple -> the old code reported 1200 Hz,
+        # confidence 0.93, reliable=True and recommended SHAPER_FREQ=1200
+        rows = make_synthetic_ringing.make(54.0, seed=10)
+        res = ringing_analyzer.analyze_roi(rows, [40, 60, 160, 180], 120.0, mm_per_px=0.05)
+        self.assertFalse(res['reliable'], res)
+        self.assertIsNone(ringing_analyzer.recommend(res['freq_hz'])
+                          if not (ringing_analyzer.FREQ_MIN <= res['freq_hz'] <= ringing_analyzer.FREQ_MAX)
+                          else None)
+        self.assertTrue(res['reason'])
+
+    def test_recommend_refuses_an_implausible_frequency(self):
+        self.assertIsNone(ringing_analyzer.recommend(1200.0))
+        self.assertIsNone(ringing_analyzer.recommend(0.5))
+        self.assertIsNotNone(ringing_analyzer.recommend(54.0))
+
+    def test_bias_stays_small_down_to_3_cycles(self):
+        # B19: the old n/6 window read 55.6 Hz (+2.9%) on a 160 px ROI
+        rows = make_synthetic_ringing.make(54.0, seed=10)
+        res = ringing_analyzer.analyze_roi(rows, [40, 60, 200, 180], 120.0, mm_per_px=0.05)
+        self.assertTrue(res['reliable'], res)
+        self.assertAlmostEqual(res['freq_hz'], 54.0, delta=0.8)
+
+    def test_period_at_the_max_lag_boundary_is_found(self):
+        import math as _math
+        sig = [20.0 * _math.sin(2 * _math.pi * i / 40.0) for i in range(120)]
+        period, conf = ringing_analyzer.period_from_profile(sig)
+        self.assertAlmostEqual(period, 40.0, delta=0.5)
+        self.assertGreater(conf, 0.4)
+
+    def test_corner_excited_decaying_wall_is_measured(self):
+        # a decaying, corner-excited envelope (what a real wall looks like), not
+        # just the flat-amplitude sine of the original synthetic
+        rows = make_synthetic_ringing.make(54.0, seed=14, decay_px=150.0)
+        res = ringing_analyzer.analyze_roi(rows, [40, 60, 440, 180], 120.0, mm_per_px=0.05)
+        self.assertTrue(res['reliable'], res)
+        self.assertAlmostEqual(res['freq_hz'], 54.0, delta=1.0)
+
+    def test_accuracy_sweep_stays_under_half_a_percent(self):
+        import analyzer_accuracy
+        worst = 0.0
+        for i, f in enumerate(analyzer_accuracy.FREQS):
+            rows = make_synthetic_ringing.make(f, speed=analyzer_accuracy.SPEED,
+                                               mm_per_px=analyzer_accuracy.MM_PER_PX, seed=10 + i)
+            res = ringing_analyzer.analyze_roi(rows, analyzer_accuracy.ROI, analyzer_accuracy.SPEED,
+                                               mm_per_px=analyzer_accuracy.MM_PER_PX)
+            worst = max(worst, abs(res['freq_hz'] - f) / f * 100.0)
+        self.assertLess(worst, 0.5, 'worst error %.2f%%' % worst)
+
+    def test_corrupt_png_exits_2_without_a_traceback(self):
+        import contextlib
+        import io
+        with open(os.path.join(ROOT, 'docs', 'synth_54hz.png'), 'rb') as fh:
+            data = fh.read()
+        tmp = tempfile.NamedTemporaryFile(suffix='.png', delete=False)
+        tmp.write(data[:len(data) // 2])
+        tmp.close()
+        try:
+            buf = io.StringIO()
+            with contextlib.redirect_stderr(buf):
+                rc = ringing_analyzer.main([tmp.name, '--mm-per-px', '0.05'])
+            self.assertEqual(rc, 2)
+            self.assertIn('error:', buf.getvalue())
+        finally:
+            os.unlink(tmp.name)
+
+    def test_pnm_reader_handles_crlf_and_padded_whitespace(self):
+        # P5 with CRLF after maxval and P6 with extra spaces
+        w, h = 4, 2
+        raster = bytes([10, 20, 30, 40, 50, 60, 70, 80])
+        p5 = b'P5\n4 2\n255\r\n' + raster
+        width, height, gray = ringing_analyzer.read_pnm(p5)
+        self.assertEqual((width, height), (w, h))
+        self.assertEqual(gray, [[10, 20, 30, 40], [50, 60, 70, 80]])
+        rgb = b'\xff\x00\x00' * 8
+        p6 = b'P6\n4 2\n255   \n' + rgb
+        width, height, gray = ringing_analyzer.read_pnm(p6)
+        self.assertEqual(gray[0][0], (255 * 299) // 1000)
+
+    def test_png_filters_1_to_4_decode(self):
+        import struct as _struct
+        import zlib as _zlib
+        w, h = 6, 4
+        rows = [[(x * 13 + y * 29) % 256 for x in range(w)] for y in range(h)]
+
+        def chunk(tag, data):
+            return (_struct.pack('>I', len(data)) + tag + data
+                    + _struct.pack('>I', _zlib.crc32(tag + data) & 0xFFFFFFFF))
+
+        for ft in (1, 2, 3, 4):
+            raw = bytearray()
+            prev = [0] * w
+            for row in rows:
+                out = bytearray()
+                for i, v in enumerate(row):
+                    a = row[i - 1] if i else 0
+                    b = prev[i]
+                    c = prev[i - 1] if i else 0
+                    if ft == 1:
+                        f = v - a
+                    elif ft == 2:
+                        f = v - b
+                    elif ft == 3:
+                        f = v - ((a + b) >> 1)
+                    else:
+                        p = a + b - c
+                        pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                        pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                        f = v - pr
+                    out.append(f & 0xFF)
+                raw += bytes([ft]) + bytes(out)
+                prev = row
+            png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', _struct.pack('>IIBBBBB', w, h, 8, 0, 0, 0, 0))
+                   + chunk(b'IDAT', _zlib.compress(bytes(raw))) + chunk(b'IEND', b''))
+            width, height, gray = ringing_analyzer.read_png(png)
+            self.assertEqual(gray, rows, 'filter %d' % ft)
+
+    def test_cli_rejects_both_scale_flags(self):
+        with self.assertRaises(SystemExit):
+            ringing_analyzer.main([os.path.join(ROOT, 'docs', 'synth_54hz.png'),
+                                   '--mm-per-px', '0.05', '--roi-mm', '20'])
+        with self.assertRaises(SystemExit):
+            ringing_analyzer.main([os.path.join(ROOT, 'docs', 'synth_54hz.png'),
+                                   '--mm-per-px', '0.05', '--min-confidence', '2'])
+
+    def test_roi_mm_uses_the_requested_width_when_the_roi_is_clamped(self):
+        # ROI 200..600 on a 480 px image: 400 px requested, 280 px inside
+        rows = make_synthetic_ringing.make(54.0, seed=10)
+        a = ringing_analyzer.analyze_roi(rows, [200, 60, 600, 180], 120.0, roi_mm=20.0)
+        b = ringing_analyzer.analyze_roi(rows, [200, 60, 600, 180], 120.0, mm_per_px=0.05)
+        self.assertAlmostEqual(a['freq_hz'], b['freq_hz'], delta=0.01)
 
     def test_recommendation_flags_the_stock_frequency(self):
         rec = ringing_analyzer.recommend(54.1)
@@ -265,6 +466,24 @@ class GcodeStatsTests(unittest.TestCase):
         self.assertAlmostEqual(stats['total_grams'], 4.285, delta=0.02)
         self.assertGreater(stats['motion_time_s'], 300)
 
+    def test_file_without_m83_defaults_to_absolute_extrusion(self):
+        # Klipper's default is absolute E (M82); no M82/M83 in the file
+        text = 'T0\nG1 X10 Y10 F1200\nG1 X30 Y10 E5 F1200\nG1 X50 Y10 E10 F1200\n'
+        stats = gcode_stats.simulate(text)
+        self.assertAlmostEqual(stats['heads'][0]['filament_mm'], 10.0, delta=1e-6)
+
+    def test_relative_coordinates_and_g92_are_honoured(self):
+        text = ('T0\nG91\nG1 X10 Y10 F1200\nG1 X20 E1 F1200\nG90\n'
+                'G92 X0 Y0\nG1 X5 Y10 E2 F1200\n')
+        stats = gcode_stats.simulate(text)
+        # 1 mm in relative mode, then E2 - E1 = 1 mm in absolute mode
+        self.assertAlmostEqual(stats['heads'][0]['filament_mm'], 2.0, delta=1e-6)
+
+    def test_a_move_that_crosses_a_tower_and_ends_inside_is_flagged(self):
+        # from T0 (x30..42) straight across to inside T1 (x80..92) at the same Y
+        text = ('T0\nG1 X42 Y40 F1200\nG1 X90 Y40 E1 F1200\n')
+        self.assertGreaterEqual(gcode_stats.simulate(text)['extrusions_outside_footprint'], 1)
+
     def test_absolute_extrusion_mode_is_handled(self):
         text = ('M82\nT0\nG1 X10 Y10 F1200\n'
                 'G1 X30 Y10 E5 F1200\nG1 X50 Y10 E10 F1200\n')
@@ -275,7 +494,8 @@ class GcodeStatsTests(unittest.TestCase):
     def test_flags_extrusion_outside_footprint(self):
         bad = ringing_tower.generate().replace('G1 X42.000 Y40.000 E0.44901 F7200',
                                                'G1 X60.000 Y40.000 E0.44901 F7200', 1)
-        self.assertEqual(gcode_stats.simulate(bad)['extrusions_outside_footprint'], 1)
+        # the moved wall plus the two walls that now start / end outside it
+        self.assertGreaterEqual(gcode_stats.simulate(bad)['extrusions_outside_footprint'], 1)
 
 
 class MassSensitivityTests(unittest.TestCase):
