@@ -58,8 +58,12 @@ def validate_axis_entry(axis, entry):
     if shaper_type not in SHAPER_TYPES:
         raise ValueError('axis %s: unknown shaper type %r' % (axis, entry.get('type')))
     freq = float(entry.get('freq', 0.0))
-    if not (0.0 <= freq <= FREQ_MAX):
-        raise ValueError('axis %s: freq %r outside 0..%g' % (axis, freq, FREQ_MAX))
+    # freq 0 is not a shaper: InputShaperParams.get_shaper() returns the "none"
+    # shaper for it (input_shaper.py:53-54), which silently disables shaping on
+    # that axis.  A stored entry must carry a real frequency.
+    if not (0.0 < freq <= FREQ_MAX):
+        raise ValueError('axis %s: freq %r must be > 0 and <= %g (0 would disable '
+                         'shaping on that axis)' % (axis, freq, FREQ_MAX))
     damping = float(entry.get('damping_ratio', 0.1))
     if not (0.0 <= damping < 1.0):
         raise ValueError('axis %s: damping_ratio %r outside 0..1' % (axis, damping))
@@ -264,7 +268,7 @@ class HeadShaper:
             if self.applied == head and self._live_matches(entry):
                 return  # same head again, shaper already in place: no extra update
             if self._apply_target(entry, 'activate T%s' % head):
-                self.applied = head
+                self.applied = None if self.dry_run else head
             else:
                 self.applied = None
             return
@@ -339,11 +343,17 @@ class HeadShaper:
         base_type = gcmd.get('SHAPER_TYPE', None)
         base_freq = gcmd.get_float('SHAPER_FREQ', None, minval=0., maxval=FREQ_MAX)
         base_damp = gcmd.get_float('DAMPING_RATIO', None, minval=0., maxval=0.99)
-        has_axis_freq = any(('SHAPER_FREQ_' + axis.upper()) in gcmd.get_command_parameters()
-                            for axis in AXES)
-        if head not in self.heads and base_freq is None and not has_axis_freq:
-            raise gcmd.error('SET_HEAD_SHAPER: T%d has no entry yet, give SHAPER_FREQ '
-                             '(or SHAPER_FREQ_X/SHAPER_FREQ_Y)' % head)
+        # A new head needs a frequency for BOTH axes: a missing axis would default
+        # to 0 Hz, and freq 0 is the firmware's "no shaper" (input_shaper.py:53).
+        if head not in self.heads and base_freq is None:
+            params = gcmd.get_command_parameters()
+            missing = [axis.upper() for axis in AXES
+                       if ('SHAPER_FREQ_' + axis.upper()) not in params]
+            if missing:
+                raise gcmd.error('SET_HEAD_SHAPER: T%d has no entry yet - give SHAPER_FREQ '
+                                 '(both axes) or both SHAPER_FREQ_X and SHAPER_FREQ_Y '
+                                 '(missing %s)'
+                                 % (head, ', '.join('SHAPER_FREQ_' + m for m in missing)))
         entry = {'x': dict(self.heads.get(head, {}).get('x', {})),
                  'y': dict(self.heads.get(head, {}).get('y', {}))}
         for axis in AXES:
@@ -368,7 +378,7 @@ class HeadShaper:
         gcmd.respond_info('u1_head_shaper: stored T%d: %s' % (head, entry))
         if self.active == head:
             if self._apply_target(entry, 'SET_HEAD_SHAPER T%d' % head):
-                self.applied = head
+                self.applied = None if self.dry_run else head
                 gcmd.respond_info('u1_head_shaper: applied to live T%d' % head)
             else:
                 self.applied = None

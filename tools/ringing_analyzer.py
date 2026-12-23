@@ -275,15 +275,27 @@ def analyze_roi(gray, roi, speed, mm_per_px=None, roi_mm=None, min_confidence=MI
     }
 
 
+STOCK_SHAPER = {'X': 54.0, 'Y': 47.5}  # input_shaper.py:13-24
+
+
 def recommend(freq_hz):
-    """Simple shaper suggestion for a measured frequency (Klipper naming)."""
+    """Simple shaper suggestion for a measured frequency (Klipper naming).
+
+    A measurement inside 2% of the stock shaper gets a note saying the stock
+    setting already covers that head - the tool should be able to say "do
+    nothing" (see README, boundary conditions).
+    """
     f = round(float(freq_hz), 1)
-    return {
-        'type': 'mzv',
-        'freq': f,
-        'note': ('mzv keeps smoothing low; if surface finish still shows ringing, try '
-                 'ei at the same frequency (more robust to a +-10% frequency error).'),
-    }
+    note = ('mzv keeps smoothing low; if surface finish still shows ringing, try '
+            'ei at the same frequency (more robust to a +-10% frequency error).')
+    for axis in sorted(STOCK_SHAPER):
+        stock = STOCK_SHAPER[axis]
+        if abs(f - stock) <= 0.02 * stock:
+            note = ('within 2%% of the stock shaper (%s %.1f Hz) - keeping the stock '
+                    'shaper is fine; store this only if a before/after print shows a '
+                    'difference. ' % (axis, stock)) + note
+            break
+    return {'type': 'mzv', 'freq': f, 'note': note}
 
 
 def parse_roi(text):
@@ -309,21 +321,29 @@ def main(argv=None):
     w, h, gray = read_image(args.image)
     rois = args.roi or [[0, 0, w, h]]
     labels = args.label or ['roi%d' % i for i in range(len(rois))]
+    if len(labels) != len(rois):
+        ap.error('--label needs one value per --roi (%d labels, %d ROIs)' % (len(labels), len(rois)))
     out = []
     for label, roi in zip(labels, rois):
         res = analyze_roi(gray, roi, args.speed, args.mm_per_px, args.roi_mm, args.min_confidence)
         res['label'] = label
         res['roi'] = roi
-        res['recommend'] = recommend(res['freq_hz'])
+        # no shaper suggestion for a reading the tool itself calls unreliable
+        res['recommend'] = recommend(res['freq_hz']) if res['reliable'] else None
         out.append(res)
     if args.json:
         print(json.dumps(out if len(out) > 1 else out[0], indent=2))
     else:
         for r in out:
-            flag = '' if r['reliable'] else '  [unreliable: no clear ripple found - do not store this value]'
-            print('%s: %.2f Hz  (ripple %.2f px = %.3f mm at %.1f mm/s, confidence %.2f) -> %s %.1f Hz%s'
-                  % (r['label'], r['freq_hz'], r['period_px'], r['wavelength_mm'], args.speed,
-                     r['confidence'], r['recommend']['type'], r['recommend']['freq'], flag))
+            if r['reliable']:
+                print('%s: %.2f Hz  (ripple %.2f px = %.3f mm at %.1f mm/s, confidence %.2f) -> %s %.1f Hz'
+                      % (r['label'], r['freq_hz'], r['period_px'], r['wavelength_mm'], args.speed,
+                         r['confidence'], r['recommend']['type'], r['recommend']['freq']))
+            else:
+                print('%s: %.2f Hz  (ripple %.2f px = %.3f mm at %.1f mm/s, confidence %.2f)  '
+                      '[unreliable: no clear ripple found - no recommendation, do not store this value]'
+                      % (r['label'], r['freq_hz'], r['period_px'], r['wavelength_mm'], args.speed,
+                         r['confidence']))
     return 0 if all(r['reliable'] for r in out) else 2
 
 

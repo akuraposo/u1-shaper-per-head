@@ -341,6 +341,32 @@ class HeadShaperTests(unittest.TestCase):
         with self.assertRaises(FakeGcodeError):
             h.run('SET_HEAD_SHAPER', HEAD=1)
 
+    def test_set_head_shaper_rejects_new_head_with_only_one_axis_freq(self):
+        # A missing axis would default to 0 Hz, and the firmware reads 0 as
+        # "no shaper" (input_shaper.py:52-58) - silently off for that axis.
+        h = Harness(self.path)
+        with open(self.path, encoding='utf-8') as fh:
+            before = json.load(fh)
+        with self.assertRaises(FakeGcodeError):
+            h.run('SET_HEAD_SHAPER', HEAD=1, SHAPER_FREQ_X=58.0)
+        self.assertNotIn(1, h.module.heads)
+        with open(self.path, encoding='utf-8') as fh:
+            after = json.load(fh)
+        self.assertEqual(after, before)
+
+    def test_zero_freq_entry_in_json_is_ignored(self):
+        write_heads(self.path, {'0': {'x': {'type': 'mzv', 'freq': 0.0},
+                                      'y': {'type': 'mzv', 'freq': 47.5}}})
+        h = Harness(self.path)
+        h.activate(0)
+        self.assertEqual(h.module.heads, {})
+        self.assertEqual(h.ish.live(), {'x': ('mzv', 54.0), 'y': ('mzv', 47.5)})
+
+    def test_dry_run_does_not_claim_a_head_is_applied(self):
+        h = Harness(self.path, values={'dry_run': True})
+        h.activate(2)
+        self.assertIsNone(h.module.applied)
+
     def test_set_head_shaper_can_keep_existing_freq_while_changing_type(self):
         h = Harness(self.path)
         h.run('SET_HEAD_SHAPER', HEAD=2, SHAPER_TYPE='ei')

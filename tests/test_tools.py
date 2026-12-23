@@ -175,6 +175,38 @@ class AnalyzerTests(unittest.TestCase):
         self.assertAlmostEqual(res['freq_hz'], 54.0, delta=1.0, msg=res)
         self.assertTrue(res['reliable'])
 
+    def test_recommendation_flags_the_stock_frequency(self):
+        rec = ringing_analyzer.recommend(54.1)
+        self.assertIn('within 2% of the stock shaper', rec['note'])
+        self.assertNotIn('within 2%', ringing_analyzer.recommend(58.0)['note'])
+
+    def test_cli_unreliable_photo_gets_no_recommendation(self):
+        import contextlib
+        import io
+        import json as _json
+        import random
+        rng = random.Random(3)
+        rows = [[max(0, min(255, int(150 + rng.gauss(0, 4)))) for _ in range(480)] for _ in range(240)]
+        tmp = tempfile.NamedTemporaryFile(suffix='.png', delete=False)
+        tmp.close()
+        try:
+            make_synthetic_ringing.write_png_gray(tmp.name, 480, 240, rows)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = ringing_analyzer.main([tmp.name, '--speed', '120', '--mm-per-px', '0.05',
+                                            '--roi', '40,60,440,180', '--json'])
+            self.assertEqual(rc, 2)
+            self.assertIsNone(_json.loads(buf.getvalue())['recommend'])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = ringing_analyzer.main([tmp.name, '--speed', '120', '--mm-per-px', '0.05',
+                                            '--roi', '40,60,440,180'])
+            self.assertEqual(rc, 2)
+            self.assertIn('no recommendation', buf.getvalue())
+            self.assertNotIn('-> mzv', buf.getvalue())
+        finally:
+            os.unlink(tmp.name)
+
     def test_recommendation_shape(self):
         rec = ringing_analyzer.recommend(57.84)
         self.assertEqual(rec['type'], 'mzv')

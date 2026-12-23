@@ -13,12 +13,20 @@ them without network access.
 | Line | Code |
 |---|---|
 | 12 | `SHAPER_CONFIG_FILE = "input_shaper.json"` |
-| 13-23 | `DEFAULT_SHAPER_CONFIG = {'axis_x': {'type': 'mzv', 'freq': 54, 'damping_ratio': 0.1}, 'axis_y': {'type': 'mzv', 'freq': 47.5, 'damping_ratio': 0.1}}` |
-| 118-123 | `_save_input_shaper_params()` writes those two axis entries back to the file |
+| 13-24 | `DEFAULT_SHAPER_CONFIG = {'axis_x': {'type': 'mzv', 'freq': 54, 'damping_ratio': 0.1}, 'axis_y': {'type': 'mzv', 'freq': 47.5, 'damping_ratio': 0.1}}` |
+| 112, 115 | the printer.cfg values the fallback comes from: `shaper_freq_x` default 54, `shaper_freq_y` default 47.5 |
+| 118-123 | `DEFAULT_SHAPER_CONFIG` is overwritten from the parsed config before the JSON is loaded (printer.cfg, not the dict literal, is what a fresh `input_shaper.json` is created from) |
+| 154-164 | `_save_input_shaper_params()` writes those two axis entries back to the file |
+| 52-58 | `InputShaperParams.get_shaper()`: `if not self.shaper_freq: A, T = shaper_defs.get_none_shaper()` - a stored freq of 0 means "no shaper" |
 
 The file has one `axis_x` and one `axis_y` entry.  There is no toolhead index
 anywhere in it, and no per-extruder shaper in `klippy/kinematics/extruder.py`
 (`grep -c SHAPER extruder.py` = 0).
+
+Because `get_shaper()` returns the *none* shaper for `shaper_freq == 0`, a
+stored frequency of 0 would silently turn shaping off on that axis.  The module
+therefore rejects a stored freq <= 0 (`validate_axis_entry`) and refuses to
+create a new head entry without a frequency on both axes.
 
 ## 2. `SET_INPUT_SHAPER` persists the global file - so a macro cannot switch per head
 

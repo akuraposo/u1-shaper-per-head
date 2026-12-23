@@ -9,7 +9,7 @@ automatically on every tool change.
 - **Module:** `u1_head_shaper.py` - a Klipper extra for `Snapmaker/u1-klipper`
 - **Measurement without an accelerometer:** `tools/ringing_tower.py` (4-tower test print) + `tools/ringing_analyzer.py` (photo -> Hz)
 - **Numbers:** `tools/residual_table.py` (what the stock shaper leaves on a detuned head), `tools/mass_sensitivity.py` (how much a mass change moves the resonance)
-- **Tests:** 68, stdlib only, no printer needed: `python3 -m unittest discover -s tests`
+- **Tests:** 73, stdlib only, no printer needed: `python3 -m unittest discover -s tests`
 
 ---
 
@@ -20,11 +20,19 @@ The stock U1 firmware keeps **one** input shaper for **all four** toolheads.
 [`docs/FIRMWARE_EVIDENCE.md`](docs/FIRMWARE_EVIDENCE.md)):
 
 ```
-12   SHAPER_CONFIG_FILE  = "input_shaper.json"
+12   SHAPER_CONFIG_FILE = "input_shaper.json"
 13   DEFAULT_SHAPER_CONFIG = {
-15       'axis_x': {'type': 'mzv', 'freq': 54,   'damping_ratio': 0.1},
-20       'axis_y': {'type': 'mzv', 'freq': 47.5, 'damping_ratio': 0.1},
-23   }
+14       'axis_x': {
+15           'type': 'mzv',
+16           'freq': 54,
+17           'damping_ratio': 0.1
+18       },
+19       'axis_y': {
+20           'type': 'mzv',
+21           'freq': 47.5,
+22           'damping_ratio': 0.1
+23       }
+24   }
 ```
 
 `input_shaper.json` has one `axis_x` and one `axis_y` entry - no toolhead index.
@@ -100,10 +108,10 @@ measured numbers.
 of filament per head (4.284 g total), Z 0.2-40.0 mm in 200 layers,
 ~6.2 min of motion.
 
-**Tests** - `python3 -m unittest discover -s tests`: **68 tests, OK**. 23 module
+**Tests** - `python3 -m unittest discover -s tests`: **73 tests, OK**. 26 module
 tests on a fake printer, **7 tests that drive the real `InputShaper` class from
 `firmware_refs/input_shaper.py`** (stub FFI, fake stepper), 5 contract tests, 4
-Klipper API-signature tests, 28 tool tests (3 residual, 11 tower, 9 analyzer,
+Klipper API-signature tests, 30 tool tests (3 residual, 11 tower, 11 analyzer,
 3 mass, 2 gcode stats), and 1 end-to-end local run (`tools/e2e_local.py`).
 
 ## Install (needs SSH on the printer)
@@ -181,6 +189,11 @@ entry) instead of the shaper it saw at boot.
    ```
 6. `GET_HEAD_SHAPER` shows the active head, the live shaper and the stored
    table. `RELOAD_HEAD_SHAPER` re-reads the file after a manual edit.
+
+A new head needs a frequency for **both** axes (`SHAPER_FREQ=..`, or
+`SHAPER_FREQ_X=.. SHAPER_FREQ_Y=..`): the module refuses a stored 0 Hz because
+the firmware treats `shaper_freq` 0 as "no shaper" (`input_shaper.py:52-58`),
+which would silently turn shaping off on that axis.
 
 The example JSON in `examples/` holds **placeholder** values. The whole point
 is to measure your own heads: the tool's answer may well be "all four are

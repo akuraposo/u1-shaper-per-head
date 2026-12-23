@@ -11,7 +11,7 @@ real firmware `InputShaper` class driven through a stub FFI.
 `python3 tools/residual_table.py`
 
 Stock U1 shaper: X `mzv` 54.0 Hz, Y `mzv` 47.5 Hz, damping 0.10
-(`input_shaper.py:13-23`).  Residual vibration is the worst of the two axes at
+(`input_shaper.py:13-24`).  Residual vibration is the worst of the two axes at
 that frequency, in % of the unshaped vibration:
 
 | Toolhead resonance | Stock shaper (worse axis) | Shaper tuned to that head | `ei` at stock freq | `2hump_ei` at stock freq |
@@ -143,26 +143,41 @@ worst absolute error **0.34%** across 44-64 Hz.  The first version (moving
 average detrend with window n/8) had a +0.6% bias because the window was about
 one ripple period wide; the current linear-detrend + n/6 moving average brings
 it to 0.34%.  A photo with no clear ripple is flagged `unreliable` (exit code 2)
-instead of returning a number that looks like a measurement.  The scale
+and gets no shaper recommendation instead of returning a number that looks like
+a measurement.
+
+The same command prints what a real photo does to the number:
+
+```
+stress on 54.0 Hz (seed 5):
+  5 px horizontal blur                        -> 54.09 Hz (+0.17%)
+  0.8x squeeze, scale left at 0.050 mm/px    -> 67.62 Hz (+25.22%)
+  0.8x squeeze, scale corrected to 0.0625    -> 54.09 Hz (+0.17%)
+```
+
+The scale (`--mm-per-px`) is the dominant error source on a real photo: a 2%
+scale error is a 2% frequency error, and a 0.8x perspective squeeze with the
+wrong scale reads 67.62 Hz for a 54 Hz ripple - put a ruler in the frame.  A
+5 px horizontal blur moves the estimate by 0.17%.  A reading within 2% of the
+stock shaper gets a note in `recommend` saying the stock setting already
+covers that head.
+
 The browser page (`docs/analyzer.html`, canvas + vanilla JS, no upload) reports
-the same numbers on `docs/synth_54hz.png`: 54.09 Hz, 44.37 px, 0.90.
-The scale (`--mm-per-px`) is the dominant error source on a real photo: a 2% scale error
-is a 2% frequency error (a 0.8x perspective squeeze with the wrong scale read
-67.55 Hz for a 54 Hz ripple), so put a ruler in the frame. A 5 px horizontal
-blur moves the estimate by less than 0.1%.
+the same numbers on `docs/synth_54hz.png`: 54.1 Hz (54.09 before rounding),
+44.37 px, 0.90.
 
 ## 7. Test suite
 
-`python3 -m unittest discover -s tests` -> **68 tests, OK**
+`python3 -m unittest discover -s tests` -> **73 tests, OK**
 
 | Class | Tests | What |
 |---|---|---|
-| `HeadShaperTests` | 23 | module vs a fake printer that mirrors the firmware API |
+| `HeadShaperTests` | 26 | module vs a fake printer that mirrors the firmware API |
 | `FirmwareContractTests` | 5 | vendored `u1-klipper` source: single global shaper, persisting `SET_INPUT_SHAPER`, attributes, event, AST check |
 | `ApiSignatureTests` | 4 | the Klipper API signatures the module calls (`register_command(desc=)`, `lookup_object(default)`, `get/int/float/boolean`, `klippy:ready`, `extruder:activate_extruder`) against `firmware_refs/api_contract.txt` |
 | `RealClassTests` | 7 | the real `InputShaper` class with a stub FFI and fake stepper |
 | `RingingTowerTests` | 11 | generator, envelope, accel, Z-lift, collision |
-| `AnalyzerTests` | 9 | round trip, noise-only unreliable, scale, blur |
+| `AnalyzerTests` | 11 | round trip, noise-only unreliable, scale, blur, stock-frequency note, CLI unreliable gets no recommendation |
 | `ResidualTests` | 3 | residual math |
 | `MassSensitivityTests` | 3 | mass -> frequency table |
 | `GcodeStatsTests` | 2 | filament/grams/layers/outside-footprint simulation |

@@ -32,7 +32,7 @@ sys.path.insert(0, os.path.join(ROOT, 'firmware_refs'))
 
 import shaper_defs  # noqa: E402
 
-# Stock U1 firmware defaults: klippy/extras/input_shaper.py:13-23
+# Stock U1 firmware defaults: klippy/extras/input_shaper.py:13-24
 STOCK_X = ('mzv', 54.0, 0.1)
 STOCK_Y = ('mzv', 47.5, 0.1)
 
@@ -95,7 +95,7 @@ def main(argv=None):
     if args.json:
         print(json.dumps(rows, indent=2))
         return 0
-    print('Stock U1 shaper: X %s %.1f Hz, Y %s %.1f Hz, damping %.2f (input_shaper.py:13-23)\n'
+    print('Stock U1 shaper: X %s %.1f Hz, Y %s %.1f Hz, damping %.2f (input_shaper.py:13-24)\n'
           % (STOCK_X[0], STOCK_X[1], STOCK_Y[0], STOCK_Y[1], STOCK_X[2]))
     print('| Toolhead resonance | Stock shaper (worse axis) | Shaper tuned to that head | '
           'ei at stock freq | 2hump_ei at stock freq |')

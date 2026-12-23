@@ -41,7 +41,7 @@ measure without an accelerometer it ships a four-tower ringing test G-code for
 T0..T3 and a stdlib photo analyzer (CLI + no-upload browser page) that turns a tower wall into Hz. Using
 Klipper's own shaper math, a head at 46 Hz keeps 13.5% of its vibration under
 the stock shaper and 0.0% under its own; the analyzer recovers synthetic
-frequencies within 0.34%. 68 offline tests include the real firmware InputShaper
+frequencies within 0.34%. 73 offline tests include the real firmware InputShaper
 class and contract tests against the u1-klipper source. Not yet run on a U1 - the sponsorship is for that.
 
 ### Reply to this topic (showcase comment)
@@ -50,7 +50,7 @@ Paste as one reply to your own post, with these attachments:
 
 1. `docs/cover.png` (16:9 card image)
 2. `docs/RESULTS.md` table 1 screenshot or text (residual vibration)
-3. `docs/demo_trace.py` output (the T0..T3 trace with `_save_input_shaper_params() calls: 0`)
+3. `tools/demo_trace.py` output (the T0..T3 trace with `_save_input_shaper_params() calls: 0`)
 4. Analyzer accuracy table (`tools/analyzer_accuracy.py` output)
 
 Text for the reply:
@@ -71,9 +71,10 @@ Text for the reply:
 >   (PNG/PGM/PPM reader, autocorrelation, parabolic refinement, `--json`).
 > - `tools/residual_table.py` - what the stock shaper leaves on a detuned head,
 >   computed with the firmware's own `shaper_defs.py` and `_estimate_shaper`.
-> - `tests/` - 68 tests: 23 module tests on a fake printer, 7 tests that drive
->   the real `InputShaper` class from `firmware_refs/input_shaper.py` through a
->   stub FFI, 5 contract tests against the u1-klipper source, 25 tool tests.
+> - `tests/` - 73 tests: 26 module tests on a fake printer, 7 that drive the
+>   real `InputShaper` class from `firmware_refs/input_shaper.py` through a stub
+>   FFI, 5 contract tests against the u1-klipper source, 4 Klipper
+>   API-signature tests, 30 tool tests and 1 end-to-end run.
 > - `tools/e2e_local.py` - the whole workflow offline: tower -> synthetic photos
 >   -> analyzer -> SET_HEAD_SHAPER -> real InputShaper class through T0..T3.
 > - `tools/gcode_stats.py` - simulates the tower file: 1.071 g per head, 4.284 g
@@ -85,7 +86,7 @@ Text for the reply:
 >
 > **Numbers**
 >
-> - stock shaper X mzv 54.0 Hz / Y mzv 47.5 Hz (`input_shaper.py:13-23`)
+> - stock shaper X mzv 54.0 Hz / Y mzv 47.5 Hz (`input_shaper.py:13-24`)
 > - residual with the stock shaper: 17.4% at 44 Hz, 13.5% at 46 Hz, 9.7% at
 >   48 Hz, 8.3% at 54 Hz (Y axis), 12.0% at 60 Hz - 0.0% with a shaper tuned to
 >   the head (`tools/residual_table.py`)
